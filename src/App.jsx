@@ -82,9 +82,9 @@ const RULES = {
 
 // 화상회의 도구 '줌' 전용 탐지
 // - '줌.'처럼 문장 어미로 끝나는 경우 제외 (?!\.)
-// - '줌으로', '줌 수업', '줌 회의', '줌 화상', '줌 링크', 'Zoom' 등 플랫폼 맥락만 탐지
+// - '줌으로써'처럼 어미+조사로 쓰인 경우 제외 (?!써)
 const ZOOM_PLATFORM_REGEX =
-  /(?:줌(?!\.)\s*(?:으로|에서|을|를|과|와|에|도|만|까지|부터|수업|회의|화상|링크|화면|미팅|앱|플랫폼|접속|참여|원격|온라인|\(\s*zoom\s*\))|zoom(?:\s*으로|\s*수업|\s*회의|\s*화상)?)/gi;
+  /(?:줌(?!\.)\s*(?:으로(?!써)|에서|을|를|과|와|에|도|만|까지|부터|수업|회의|화상|링크|화면|미팅|앱|플랫폼|접속|참여|원격|온라인|\(\s*zoom\s*\))|zoom(?:\s*으로|\s*수업|\s*회의|\s*화상)?)/gi;
 
 const CLAUSE_COMMA_REGEX =
   /([가-힣]+(?:하고|하며|하면서|고|며|지만|으나|되|하여|해서|로서|으로써|통해|따라|위해|므로|등으로))\s*,/g;
@@ -111,8 +111,8 @@ const SAMPLE_PAGES = [
     studentLabel: "1번 홍길동",
     hasCreativeHeader: true,
     rawCellText:
-      "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 캔바를 활용함. | [행발] 활동기간(2026.03.01-2026.08.20) 기재.",
-    text: "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 캔바를 활용함. | [행발] 활동기간(2026.03.01-2026.08.20) 기재.",
+      "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로  수업에 참여함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 캔바를 활용함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
+    text: "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 캔바를 활용함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
   },
 ];
 
@@ -343,7 +343,7 @@ function inspectPages(pages) {
           studentLabel,
           type: "기간표기",
           level: "error",
-          msg: `'${m[0].trim()}' → '(${fixed})'로 수정`,
+          msg: `'${m[0].trim()}' → '(${fixed})' (~를 -로 수정)`,
         });
       });
     } else if (text.includes("~")) {
@@ -356,7 +356,7 @@ function inspectPages(pages) {
         studentLabel,
         type: "기간표기",
         level: "warn",
-        msg: "물결표(~) 발견 → 기간 표기면 (2026.03.01.-2026.08.20.) 형식으로 수정",
+        msg: "물결표(~) 발견 → 기간 표기면 ~를 -로 수정 ((2026.03.01.-2026.08.20.) 형식)",
         context: `…${ctx}…`,
       });
     }
@@ -364,21 +364,52 @@ function inspectPages(pages) {
     const dateParenMatches = [
       ...text.matchAll(/\([^)]*\d{2,4}[./-]\d{1,2}[./-]\d{1,2}[^)]*\)/g),
     ];
-    const badDateParens = dateParenMatches
-      .filter((m) => !/^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(m[0]));
-    if (badDateParens.length > 0) {
-      const uniqueBad = [...new Set(badDateParens.map((m) => m[0]))].slice(0, 3).join(", ");
-      const section = findSectionAtIndex(text, badDateParens[0].index ?? 0);
+    dateParenMatches.forEach((m) => {
+      const raw = m[0];
+      if (/^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(raw)) return;
+      if (raw.includes("~")) return; // 위 물결표 규칙에서 이미 처리
+
+      const section = findSectionAtIndex(text, m.index ?? 0);
+      const twoDateMatch = raw.match(
+        /^\(\s*(\d{4})\.(\d{1,2})\.(\d{1,2})(\.?)\s*-\s*(\d{4})\.(\d{1,2})\.(\d{1,2})(\.?)\s*\)$/
+      );
+      if (twoDateMatch) {
+        const [, y1, mo1, d1, dot1, y2, mo2, d2, dot2] = twoDateMatch;
+        const fixed = `(${y1}.${mo1.padStart(2, "0")}.${d1.padStart(2, "0")}.-${y2}.${mo2.padStart(2, "0")}.${d2.padStart(2, "0")}.)`;
+        if (!dot1 || !dot2) {
+          issues.push({
+            page,
+            section,
+            studentLabel,
+            type: "기간표기",
+            level: "error",
+            msg: `'${raw}' → '${fixed}' (일자 뒤에 마침표(.) 추가)`,
+            context: raw,
+          });
+          return;
+        }
+        issues.push({
+          page,
+          section,
+          studentLabel,
+          type: "기간표기",
+          level: "error",
+          msg: `'${raw}' → '${fixed}'로 수정`,
+          context: raw,
+        });
+        return;
+      }
+
       issues.push({
         page,
         section,
         studentLabel,
         type: "기간표기",
         level: "warn",
-        msg: `괄호 날짜 표기 확인 (${uniqueBad}) → (YYYY.MM.DD.-YYYY.MM.DD.) 형식 권장`,
-        context: uniqueBad,
+        msg: `괄호 날짜 표기 확인 (${raw}) → (YYYY.MM.DD.-YYYY.MM.DD.) 형식 권장`,
+        context: raw,
       });
-    }
+    });
 
     const matchedReplacementFinds = new Set();
     RULES.replacements.forEach(({ find, replace, level }) => {
@@ -401,7 +432,7 @@ function inspectPages(pages) {
       }
     });
 
-    // 화상회의 도구 '줌' 전용 탐지 ('영향을 줌.', '도움을 줌.' 등 어미 제외)
+    // 화상회의 도구 '줌' 전용 탐지 ('줌.', '줌으로써' 등 어미 제외)
     const zoomMatches = [...text.matchAll(ZOOM_PLATFORM_REGEX)];
     if (zoomMatches.length > 0) {
       const firstZoom = zoomMatches[0];
@@ -482,6 +513,7 @@ function inspectPages(pages) {
       });
     }
 
+    // 연속 공백(띄어쓰기 2번 이상) — 필수 수정(error), 학년·반 사이 공백 예외
     const spaceCheckSource = cellSource.replace(/(\d+학년)[ \t]{2,}(\d+반)/g, "$1 $2");
     const doubleSpaceMatches = [...spaceCheckSource.matchAll(/([^\s|]{1,12})[ \t]{2,}([^\s|]{1,12})/g)];
     if (doubleSpaceMatches.length > 0) {
@@ -497,7 +529,7 @@ function inspectPages(pages) {
         section,
         studentLabel,
         type: "오타/띄어쓰기",
-        level: "warn",
+        level: "error",
         msg: `연속 공백(띄어쓰기 2번 이상): ${examples}`,
         context: `…${spaceCheckSource.slice(ctxStart, ctxEnd).trim()}…`,
       });

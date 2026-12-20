@@ -27,8 +27,16 @@ const RULES = {
     { find: "체험의 날", replace: "교내 체험학습 또는 체험학습", level: "error" },
     { find: "아주한마음운동회", replace: "가을 운동회", level: "error" },
     { find: "아주 한마음 운동회", replace: "가을 운동회", level: "error" },
-    { find: "책마루 전시회", replace: "책 축제", level: "error" },
-    { find: "책마루", replace: "책 축제", level: "error" },
+    { find: "책마루 전시회", replace: "책 축제 또는 책 전시회", level: "error" },
+    { find: "책마루", replace: "책 축제 또는 책 전시회", level: "error" },
+    { find: "서울 북 웨이브 100일 챌린지", replace: "독서 챌린지 또는 교내 독서 활동", level: "error" },
+    { find: "서울 북 웨이브", replace: "독서 챌린지 또는 교내 독서 활동", level: "error" },
+    { find: "서울북웨이브", replace: "독서 챌린지 또는 교내 독서 활동", level: "error" },
+    { find: "북 웨이브", replace: "독서 챌린지 또는 교내 독서 활동", level: "error" },
+    { find: "북웨이브", replace: "독서 챌린지 또는 교내 독서 활동", level: "error" },
+    { find: "100일 챌린지", replace: "독서 챌린지 또는 꾸준한 독서 활동", level: "error" },
+    { find: "얼티밋 프리스비", replace: "플라잉디스크 또는 원반 던지기 경기", level: "error" },
+    { find: "프리스비", replace: "플라잉디스크 또는 원반", level: "error" },
     { find: "커리어넷", replace: "진로 정보 사이트", level: "error" },
     { find: "롯데월드", replace: "기관/업체명 삭제 또는 순화", level: "error" },
     { find: "스크래치", replace: "블록형 코딩 도구", level: "error" },
@@ -117,11 +125,11 @@ const SECTION_BADGE_INLINE = {
 const SAMPLE_PAGES = [
   {
     page: "1(샘플)·2행",
-    studentLabel: "18번 홍길동",
+    studentLabel: "18번 공시안",
     hasCreativeHeader: true,
     rawCellText:
-      "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 내용을 이해함.  통신 예절을 지킴. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
-    text: "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 내용을 이해함. 통신 예절을 지킴. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
+      "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 서울 북 웨이브 100일 챌린지에 참여함. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.12.01.-2026.1.29.) 기재.",
+    text: "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 서울 북 웨이브 100일 챌린지에 참여함. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.12.01.-2026.1.29.) 기재.",
   },
 ];
 
@@ -420,7 +428,6 @@ function inspectPages(pages) {
         const isPadError = mo1.length === 1 || d1.length === 1 || mo2.length === 1 || d2.length === 1;
         const isDotError = !dot1 || !dot2;
 
-        // 이미 완전히 정상인 표기면 통과
         if (
           !isYearError &&
           !isPadError &&

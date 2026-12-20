@@ -105,12 +105,13 @@ const LIST_ONLY_PHRASES = new Set([
   "결과",
 ]);
 
-const SECTION_BADGE_STYLES = {
-  교발: "bg-blue-600 text-white shadow-sm",
-  창체: "bg-emerald-600 text-white shadow-sm",
-  행발: "bg-violet-600 text-white shadow-sm",
-  출결: "bg-orange-600 text-white shadow-sm",
-  기타: "bg-slate-600 text-white shadow-sm",
+// Tailwind 미적용·캐시 환경에서도 무조건 색상이 구분되도록 인라인 스타일 병행
+const SECTION_BADGE_INLINE = {
+  교발: { backgroundColor: "#2563eb", color: "#ffffff" }, // 파랑
+  창체: { backgroundColor: "#059669", color: "#ffffff" }, // 초록
+  행발: { backgroundColor: "#7c3aed", color: "#ffffff" }, // 보라
+  출결: { backgroundColor: "#ea580c", color: "#ffffff" }, // 주황
+  기타: { backgroundColor: "#475569", color: "#ffffff" }, // 회색
 };
 
 const SAMPLE_PAGES = [
@@ -119,7 +120,7 @@ const SAMPLE_PAGES = [
     studentLabel: "18번 공시안",
     hasCreativeHeader: true,
     rawCellText:
-      "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 내용을 이해함.  통신 예절을 지킴. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
+      "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 내용을 이해함.  통신 예절을 지킴. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
     text: "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 내용을 이해함. 통신 예절을 지킴. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
   },
 ];
@@ -187,7 +188,12 @@ function renderHighlightedContext(ctx) {
       return (
         <mark
           key={idx}
-          className="mx-0.5 rounded bg-rose-200 px-1 py-0.5 font-bold text-rose-900 ring-1 ring-rose-400"
+          className="mx-0.5 rounded px-1 py-0.5 font-bold"
+          style={{
+            backgroundColor: "#fecdd3",
+            color: "#881337",
+            border: "1px solid #fb7185",
+          }}
         >
           {part}
         </mark>
@@ -544,7 +550,8 @@ function inspectPages(pages) {
       });
     }
 
-    // 연속 공백(띄어쓰기 2번 이상) — 각각 분리 표시 + [공백 N칸] 강조, 학년·반 사이 공백 예외
+    // 연속 공백(띄어쓰기 2번 이상) — 각각 분리 표시 + [공백 N칸] 강조
+    // 예외: 학년·반 사이 공백만 제외 ('줄넘기반  :' 등 콜론 앞 연속 공백도 탐지)
     const spaceCheckSource = cellSource.replace(/(\d+학년)[ \t]{2,}(\d+반)/g, "$1 $2");
     const doubleSpaceMatches = [
       ...spaceCheckSource.matchAll(/([^\s|]{1,12})([ \t]{2,})([^\s|]{1,12})/g),
@@ -1142,8 +1149,8 @@ export default function App() {
                           const detailKey = `${group.studentLabel}::${row.key}`;
                           const detailOpen = !!openDetails[detailKey];
                           const hasCtx = row.contexts.length > 0;
-                          const sectionClass =
-                            SECTION_BADGE_STYLES[row.section] || SECTION_BADGE_STYLES.기타;
+                          const badgeStyle =
+                            SECTION_BADGE_INLINE[row.section] || SECTION_BADGE_INLINE.기타;
 
                           return (
                             <div
@@ -1159,7 +1166,8 @@ export default function App() {
                                   }`}
                                 />
                                 <span
-                                  className={`inline-flex min-w-[46px] items-center justify-center rounded-lg px-2.5 py-1 text-xs font-bold tracking-wide ${sectionClass}`}
+                                  className="inline-flex min-w-[46px] items-center justify-center rounded-lg px-2.5 py-1 text-xs font-bold tracking-wide shadow-sm"
+                                  style={badgeStyle}
                                 >
                                   {row.section}
                                 </span>

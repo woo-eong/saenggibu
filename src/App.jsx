@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   Copy,
   Check,
+  Info,
 } from "lucide-react";
 
 const RULES = {
@@ -105,7 +106,6 @@ const LIST_ONLY_PHRASES = new Set([
   "결과",
 ]);
 
-// Tailwind 미적용·캐시 환경에서도 무조건 색상이 구분되도록 인라인 스타일 병행
 const SECTION_BADGE_INLINE = {
   교발: { backgroundColor: "#2563eb", color: "#ffffff" }, // 파랑
   창체: { backgroundColor: "#059669", color: "#ffffff" }, // 초록
@@ -125,7 +125,6 @@ const SAMPLE_PAGES = [
   },
 ];
 
-// 본문 내 일반 단어('결과' 등)로 출결이 오분류되지 않도록 헤더/본문 키워드를 분리
 function detectSectionTag(headerText = "", cellText = "") {
   const h = String(headerText || "").replace(/\s+/g, " ");
   const c = String(cellText || "").replace(/\s+/g, " ");
@@ -137,7 +136,6 @@ function detectSectionTag(headerText = "", cellText = "") {
   if (/교과학습|세부능력|특기사항|교발/.test(h)) return "교발";
   if (/출결|수업\s*일수|출석\s*일수|결석|지각|조퇴/.test(h)) return "출결";
 
-  // 헤더가 모호할 때만 본문 패턴으로 판별 ('결과' 단독 단어 제외)
   if (/국어:|수학:|사회:|과학:|도덕:|실과:|음악:|미술:|체육:|영어:/.test(c)) return "교발";
   if (/행동특성|종합의견/.test(c)) return "행발";
   if (/창의적\s*체험활동|자율·자치|방과후학교스포츠클럽|스포츠클럽/.test(c)) return "창체";
@@ -696,7 +694,6 @@ function inspectPages(pages) {
     });
   });
 
-  // 스포츠클럽 기재 누락 — 필수 수정(error)
   const studentUnits = pages.filter((p) => p.text !== "__MISSING_CREATIVE_HEADER__");
   if (studentUnits.length > 0 && !hasSportsClubAnywhere) {
     const scope =
@@ -910,6 +907,12 @@ export default function App() {
               <div className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50/90 px-3 py-1.5 text-xs font-medium text-indigo-900 ring-1 ring-indigo-200/80">
                 <FileSpreadsheet className="h-4 w-4 shrink-0 text-indigo-600" />
                 나이스(NEIS)에서 엑셀(.xlsx, .xls) 파일로 내려받아 올려 주세요.
+              </div>
+              <div className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50/90 px-3 py-1.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200/90">
+                <Info className="h-4 w-4 shrink-0 text-amber-600" />
+                이 점검기는 띄어쓰기·특수기호·기간표기·금칙어·출결 등 정해진 규칙만 탐지합니다.
+                문맥의 자연스러움이나 내용의 적절성은 확인하지 않으므로, 최종 검토는 직접 읽어보시길
+                권장합니다.
               </div>
             </div>
           </div>

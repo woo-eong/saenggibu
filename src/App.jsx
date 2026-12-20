@@ -11,14 +11,17 @@ import {
   ChevronRight,
   ShieldCheck,
   FileSpreadsheet,
+  Copy,
+  Check,
 } from "lucide-react";
 
 const RULES = {
   attendanceDays: 191,
   allowedDotPhrases: ["자율·자치/동아리/진로활동", "자율·자치"],
+  allowedCenters: ["발명교육센터", "영재교육원"],
   replacements: [
-    { find: "아주한마음운동회", replace: "가을 운동회", level: "error" },
-    { find: "아주 한마음 운동회", replace: "가을 운동회", level: "error" },
+    { find: "아주한마음운동회", replace: "가을운동회", level: "error" },
+    { find: "아주 한마음 운동회", replace: "가을운동회", level: "error" },
     { find: "책마루 전시회", replace: "책 축제 또는 책 행사", level: "error" },
     { find: "커리어넷", replace: "진로 정보 사이트", level: "error" },
     { find: "롯데월드", replace: "기관/업체명 삭제 또는 순화", level: "error" },
@@ -82,9 +85,9 @@ const LIST_ONLY_PHRASES = new Set([
 
 const SAMPLE_PAGES = [
   {
-    page: "1(샘플)",
+    page: "1(샘플)·2행",
     studentLabel: "1번 홍길동",
-    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 친구를 돕고, 발표에 참여함. 자율·자치/동아리/진로활동. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 선율·리듬·화음 등 음악적 요소를 익히고 선동열·이승엽 선수를 조사함.",
+    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 자율·자치/동아리/진로활동. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
   },
 ];
 
@@ -183,7 +186,7 @@ function inspectPages(pages) {
       hasSportsClubAnywhere = true;
     }
 
-    const dayMatches = [...text.matchAll(/(?:출석|수업)\s*일수[^\d]{0,10}(\d{2,3})\s*일/g)];
+    const dayMatches = [...text.matchAll(/(?:출석|수업)\s*일수[^\d-]{0,10}(-?\d{1,3})\s*일/g)];
     dayMatches.forEach((m) => {
       const n = Number(m[1]);
       if (n !== RULES.attendanceDays) {
@@ -192,7 +195,10 @@ function inspectPages(pages) {
           studentLabel,
           type: "출결",
           level: "error",
-          msg: `출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`,
+          msg:
+            n < 0 || n === 0
+              ? `비정상 출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`
+              : `출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`,
         });
       }
     });
@@ -382,21 +388,53 @@ const TYPE_FILTERS = [
   "출결",
 ];
 
+function collapseStudentIssues(items) {
+  const map = new Map();
+  items.forEach((it) => {
+    const key = `${it.level}::${it.type}::${it.msg}`;
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        level: it.level,
+        type: it.type,
+        msg: it.msg,
+        pages: [],
+        contexts: [],
+        count: 0,
+      });
+    }
+    const entry = map.get(key);
+    entry.pages.push(it.page);
+    if (it.context) entry.contexts.push(it.context);
+    entry.count += 1;
+  });
+  return [...map.values()];
+}
+
 export default function App() {
   const [fileName, setFileName] = useState("샘플 데이터");
   const [pages, setPages] = useState(SAMPLE_PAGES);
   const [query, setQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("전체");
-  const [groupSimilar, setGroupSimilar] = useState(false);
-  const [expandedKeys, setExpandedKeys] = useState({});
+  const [selectedStudent, setSelectedStudent] = useState("전체");
+  const [openStudents, setOpenStudents] = useState({});
+  const [openDetails, setOpenDetails] = useState({});
+  const [checkedStudents, setCheckedStudents] = useState({});
+  const [copiedStudent, setCopiedStudent] = useState("");
   const [loading, setLoading] = useState(false);
 
   const issues = useMemo(() => inspectPages(pages), [pages]);
 
-  const filtered = useMemo(() => {
+  const studentOptions = useMemo(() => {
+    const set = new Set(issues.map((i) => i.studentLabel));
+    return ["전체", ...set];
+  }, [issues]);
+
+  const filteredIssues = useMemo(() => {
     const q = query.trim().toLowerCase();
     return issues.filter((it) => {
+      if (selectedStudent !== "전체" && it.studentLabel !== selectedStudent) return false;
       if (levelFilter !== "all" && it.level !== levelFilter) return false;
       if (typeFilter !== "전체" && it.type !== typeFilter) return false;
       if (
@@ -409,47 +447,52 @@ export default function App() {
       }
       return true;
     });
-  }, [issues, levelFilter, typeFilter, query]);
+  }, [issues, selectedStudent, levelFilter, typeFilter, query]);
 
-  const displayRows = useMemo(() => {
-    if (!groupSimilar) {
-      return filtered.map((it, idx) => ({
-        key: `single-${idx}`,
-        level: it.level,
-        type: it.type,
-        msg: it.msg,
-        studentLabels: [it.studentLabel],
-        pages: [it.page],
-        contexts: it.context ? [it.context] : [],
-        count: 1,
-      }));
-    }
+  const groupedByStudent = useMemo(() => {
     const map = new Map();
-    filtered.forEach((it) => {
-      const key = `${it.level}::${it.type}::${it.msg}`;
-      if (!map.has(key)) {
-        map.set(key, {
-          key,
-          level: it.level,
-          type: it.type,
-          msg: it.msg,
-          studentLabels: [],
-          pages: [],
-          contexts: [],
-          count: 0,
+    filteredIssues.forEach((it) => {
+      if (!map.has(it.studentLabel)) {
+        map.set(it.studentLabel, {
+          studentLabel: it.studentLabel,
+          items: [],
+          errorCount: 0,
+          warnCount: 0,
         });
       }
-      const entry = map.get(key);
-      entry.studentLabels.push(it.studentLabel);
-      entry.pages.push(it.page);
-      if (it.context) entry.contexts.push(it.context);
-      entry.count += 1;
+      const g = map.get(it.studentLabel);
+      g.items.push(it);
+      if (it.level === "error") g.errorCount += 1;
+      else g.warnCount += 1;
     });
-    return [...map.values()];
-  }, [filtered, groupSimilar]);
+    return [...map.values()].map((g) => ({
+      ...g,
+      rows: collapseStudentIssues(g.items),
+    }));
+  }, [filteredIssues]);
 
-  const toggleExpand = (key) => {
-    setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  const setAllStudentsOpen = (open) => {
+    const next = {};
+    groupedByStudent.forEach((g) => {
+      next[g.studentLabel] = open;
+    });
+    setOpenStudents(next);
+  };
+
+  const copyStudentSummary = async (group) => {
+    const lines = [
+      `[${group.studentLabel}] 오류 ${group.errorCount} · 경고 ${group.warnCount}`,
+      ...group.rows.map(
+        (r) => `- [${r.type}] ${r.msg}${r.count > 1 ? ` (×${r.count})` : ""}`
+      ),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopiedStudent(group.studentLabel);
+      setTimeout(() => setCopiedStudent(""), 1500);
+    } catch {
+      // 클립보드 권한 미허용 시 무시
+    }
   };
 
   const onFile = async (e) => {
@@ -462,16 +505,26 @@ export default function App() {
       setPages(extracted);
       setLevelFilter("all");
       setTypeFilter("전체");
-      setExpandedKeys({});
+      setSelectedStudent("전체");
+      setOpenStudents({});
+      setOpenDetails({});
+      setCheckedStudents({});
     } finally {
       setLoading(false);
     }
   };
 
-  const downloadCsv = () => {
+  const downloadCsv = (sourceIssues, suffix) => {
     const rows = [
       ["번호/이름", "시트/행", "구분", "심각도", "내용", "문맥"],
-      ...issues.map((i) => [i.studentLabel, i.page, i.type, i.level, i.msg, i.context || ""]),
+      ...sourceIssues.map((i) => [
+        i.studentLabel,
+        i.page,
+        i.type,
+        i.level,
+        i.msg,
+        i.context || "",
+      ]),
     ];
     const csv =
       "\uFEFF" +
@@ -480,13 +533,14 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${fileName.replace(/\.(xlsx|xls|csv)$/i, "")}_점검결과.csv`;
+    a.download = `${fileName.replace(/\.(xlsx|xls|csv)$/i, "")}_${suffix}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const errorCount = issues.filter((i) => i.level === "error").length;
   const warnCount = issues.filter((i) => i.level === "warn").length;
+  const doneCount = groupedByStudent.filter((g) => checkedStudents[g.studentLabel]).length;
 
   return (
     <div className="min-h-screen bg-slate-100/80 px-4 py-6 text-slate-900">
@@ -496,7 +550,8 @@ export default function App() {
             <h1 className="text-lg font-bold tracking-tight">서울아주초 생기부 종합일람표 점검기</h1>
             <p className="text-xs text-slate-500">
               로컬 브라우저 처리 · <span className="font-medium text-slate-700">{fileName}</span> (
-              {pages.length}단위 · 표시 {displayRows.length}건)
+              {groupedByStudent.length}명 표시 · 확인 {doneCount}/{groupedByStudent.length}명 · 총{" "}
+              {filteredIssues.length}건)
             </p>
             <div className="flex flex-wrap gap-1.5">
               <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
@@ -521,16 +576,23 @@ export default function App() {
                 setPages(SAMPLE_PAGES);
                 setLevelFilter("all");
                 setTypeFilter("전체");
+                setSelectedStudent("전체");
               }}
               className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"
             >
               <RotateCcw className="h-4 w-4" /> 샘플
             </button>
             <button
-              onClick={downloadCsv}
+              onClick={() => downloadCsv(filteredIssues, "필터결과")}
               className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"
             >
-              <Download className="h-4 w-4" /> CSV
+              <Download className="h-4 w-4" /> 필터 CSV
+            </button>
+            <button
+              onClick={() => downloadCsv(issues, "전체결과")}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4" /> 전체 CSV
             </button>
           </div>
         </header>
@@ -567,24 +629,40 @@ export default function App() {
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5">
+            <div className="flex min-w-[200px] flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5">
               <Search className="h-4 w-4 text-slate-400" />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="번호·이름, 시트/행, 오타·띄어쓰기, 가운뎃점 검색..."
+                placeholder="번호·이름, 오타·띄어쓰기, 가운뎃점 검색..."
                 className="w-full bg-transparent text-sm outline-none"
               />
             </div>
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
-              <input
-                type="checkbox"
-                checked={groupSimilar}
-                onChange={(e) => setGroupSimilar(e.target.checked)}
-                className="rounded"
-              />
-              동일 항목 묶기
-            </label>
+            <select
+              value={selectedStudent}
+              onChange={(e) => setSelectedStudent(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none"
+            >
+              {studentOptions.map((s) => (
+                <option key={s} value={s}>
+                  {s === "전체" ? "전체 학생" : s}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setAllStudentsOpen(true)}
+              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              모두 펴기
+            </button>
+            <button
+              type="button"
+              onClick={() => setAllStudentsOpen(false)}
+              className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              모두 접기
+            </button>
           </div>
 
           <div className="mb-3 flex flex-wrap gap-1.5">
@@ -606,129 +684,182 @@ export default function App() {
             })}
           </div>
 
-          {displayRows.length === 0 ? (
+          {groupedByStudent.length === 0 ? (
             <div className="flex items-center gap-2 py-10 text-sm text-emerald-700">
               <CheckCircle2 className="h-5 w-5" /> 조건에 맞는 지적 사항이 없습니다.
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                    <th className="w-36 px-3 py-2.5">번호 · 이름</th>
-                    <th className="w-36 px-3 py-2.5">위치</th>
-                    <th className="w-28 px-3 py-2.5">구분</th>
-                    <th className="px-3 py-2.5">점검 내용</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {displayRows.map((row) => {
-                    const isError = row.level === "error";
-                    const canExpand = row.count > 1 || row.contexts.length > 0;
-                    const open = !!expandedKeys[row.key];
-                    const uniqueLabels = [...new Set(row.studentLabels)];
-                    const uniquePages = [...new Set(row.pages)];
-                    const studentText =
-                      uniqueLabels.length === 1
-                        ? uniqueLabels[0]
-                        : uniqueLabels.length <= 2
-                        ? uniqueLabels.join(", ")
-                        : `${uniqueLabels[0]} 외 ${uniqueLabels.length - 1}명`;
-                    const pageText =
-                      uniquePages.length === 1 ? uniquePages[0] : `${uniquePages.length}곳`;
+            <div className="space-y-2.5">
+              {groupedByStudent.map((group) => {
+                const isOpen =
+                  openStudents[group.studentLabel] ?? (groupedByStudent.length === 1);
+                const isDone = !!checkedStudents[group.studentLabel];
+                const typeSummary = [
+                  ...group.rows.reduce((acc, r) => {
+                    acc.set(r.type, (acc.get(r.type) || 0) + r.count);
+                    return acc;
+                  }, new Map()),
+                ];
 
-                    return (
-                      <React.Fragment key={row.key}>
-                        <tr
-                          className={`align-top ${isError ? "bg-red-50/40" : "bg-amber-50/30"}`}
+                return (
+                  <div
+                    key={group.studentLabel}
+                    className={`overflow-hidden rounded-xl border bg-white transition ${
+                      isDone ? "border-emerald-200 opacity-75" : "border-slate-200"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50/90 px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label
+                          className="flex cursor-pointer items-center gap-1.5 rounded-md bg-white px-2 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200 hover:bg-emerald-50"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <td className="px-3 py-2.5 font-semibold text-slate-900">
-                            <div className="flex items-center gap-1.5">
-                              {canExpand ? (
-                                <button
-                                  type="button"
-                                  onClick={() => toggleExpand(row.key)}
-                                  className="inline-flex items-center rounded bg-white px-1 py-0.5 text-xs text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
-                                  title="상세 펼치기"
-                                >
-                                  {open ? (
-                                    <ChevronDown className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <ChevronRight className="h-3.5 w-3.5" />
-                                  )}
-                                </button>
-                              ) : (
+                          <input
+                            type="checkbox"
+                            checked={isDone}
+                            onChange={(e) =>
+                              setCheckedStudents((prev) => ({
+                                ...prev,
+                                [group.studentLabel]: e.target.checked,
+                              }))
+                            }
+                            className="rounded"
+                          />
+                          확인
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenStudents((prev) => ({
+                              ...prev,
+                              [group.studentLabel]: !isOpen,
+                            }))
+                          }
+                          className="flex flex-wrap items-center gap-2 text-left"
+                        >
+                          {isOpen ? (
+                            <ChevronDown className="h-4 w-4 text-slate-600" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 text-slate-600" />
+                          )}
+                          <span className="text-sm font-bold text-slate-900">
+                            {group.studentLabel}
+                          </span>
+                          {group.errorCount > 0 && (
+                            <span className="rounded-md bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
+                              오류 {group.errorCount}
+                            </span>
+                          )}
+                          {group.warnCount > 0 && (
+                            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                              경고 {group.warnCount}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {typeSummary.map(([type, cnt]) => (
+                          <span
+                            key={type}
+                            className="rounded-full bg-white px-2.5 py-0.5 text-xs text-slate-600 ring-1 ring-slate-200"
+                          >
+                            {type} {cnt}
+                          </span>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => copyStudentSummary(group)}
+                          className="ml-1 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          {copiedStudent === group.studentLabel ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-600" /> 복사됨
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" /> 복사
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isOpen && (
+                      <div className="divide-y divide-slate-100">
+                        {group.rows.map((row) => {
+                          const isError = row.level === "error";
+                          const detailKey = `${group.studentLabel}::${row.key}`;
+                          const detailOpen = !!openDetails[detailKey];
+                          const hasCtx = row.contexts.length > 0;
+
+                          return (
+                            <div
+                              key={row.key}
+                              className={`px-4 py-2.5 text-sm ${
+                                isError ? "bg-red-50/40" : "bg-amber-50/25"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
                                 <AlertTriangle
                                   className={`h-4 w-4 shrink-0 ${
                                     isError ? "text-red-500" : "text-amber-500"
                                   }`}
                                 />
-                              )}
-                              <span className="leading-snug">{studentText}</span>
-                            </div>
-                          </td>
-                          <td className="px-3 py-2.5 text-xs text-slate-600">{pageText}</td>
-                          <td className="px-3 py-2.5">
-                            <span
-                              className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${
-                                isError
-                                  ? "bg-red-100 text-red-700"
-                                  : "bg-amber-100 text-amber-800"
-                              }`}
-                            >
-                              {row.type}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 leading-relaxed text-slate-900">
-                            <span>{row.msg}</span>
-                            {row.count > 1 && (
-                              <span className="ml-2 rounded bg-slate-200/80 px-1.5 py-0.5 text-xs font-medium text-slate-700">
-                                {row.count}건
-                              </span>
-                            )}
-                          </td>
-                        </tr>
-                        {canExpand && open && (
-                          <tr className="bg-slate-50/80">
-                            <td colSpan={4} className="px-4 py-2.5 text-xs text-slate-700">
-                              <div className="space-y-1">
-                                {row.contexts.length > 0 ? (
-                                  row.contexts.slice(0, 12).map((ctx, i) => (
+                                <span
+                                  className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
+                                    isError
+                                      ? "bg-red-100 text-red-700"
+                                      : "bg-amber-100 text-amber-800"
+                                  }`}
+                                >
+                                  {row.type}
+                                </span>
+                                <span className="font-medium text-slate-900">{row.msg}</span>
+                                {row.count > 1 && (
+                                  <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-xs font-semibold text-slate-700">
+                                    ×{row.count}
+                                  </span>
+                                )}
+                                <span className="text-xs text-slate-500">
+                                  {[...new Set(row.pages)].slice(0, 2).join(", ")}
+                                </span>
+                                {hasCtx && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setOpenDetails((prev) => ({
+                                        ...prev,
+                                        [detailKey]: !detailOpen,
+                                      }))
+                                    }
+                                    className="ml-auto text-xs font-medium text-blue-700 hover:underline"
+                                  >
+                                    {detailOpen ? "문맥 닫기" : "문맥 보기"}
+                                  </button>
+                                )}
+                              </div>
+                              {detailOpen && hasCtx && (
+                                <div className="mt-2 space-y-1 pl-6 text-xs text-slate-700">
+                                  {row.contexts.slice(0, 8).map((ctx, i) => (
                                     <div
                                       key={i}
                                       className="rounded bg-white px-2.5 py-1.5 ring-1 ring-slate-200"
                                     >
-                                      <span className="mr-2 font-semibold text-slate-900">
-                                        {row.studentLabels[i]}
-                                      </span>
                                       <span className="mr-2 text-slate-500">{row.pages[i]}</span>
                                       {ctx}
                                     </div>
-                                  ))
-                                ) : (
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {row.pages.map((p, i) => (
-                                      <span
-                                        key={i}
-                                        className="rounded bg-white px-2 py-1 ring-1 ring-slate-200"
-                                      >
-                                        <strong className="mr-1 text-slate-900">
-                                          {row.studentLabels[i]}
-                                        </strong>
-                                        {p}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })}
-                </tbody>
-              </table>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>

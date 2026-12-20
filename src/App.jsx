@@ -67,10 +67,10 @@ const RULES = {
     { find: "카카오톡", replace: "메신저 서비스", level: "error" },
     { find: "아이패드", replace: "태블릿PC", level: "error" },
     { find: "MBTI", replace: "성격유형 검사", level: "error" },
+    { find: "성실히함", replace: "성실히 함", level: "error" },
   ],
   typoRules: [
     { find: "가을운동회", replace: "가을 운동회", level: "warn" },
-    { find: "성실히함", replace: "성실히 함", level: "warn" },
     { find: "되엇", replace: "되었", level: "error" },
     { find: "햇다", replace: "했다", level: "error" },
     { find: "헀다", replace: "했다", level: "error" },

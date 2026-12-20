@@ -105,27 +105,42 @@ const LIST_ONLY_PHRASES = new Set([
   "결과",
 ]);
 
+const SECTION_BADGE_STYLES = {
+  교발: "bg-blue-600 text-white shadow-sm",
+  창체: "bg-emerald-600 text-white shadow-sm",
+  행발: "bg-violet-600 text-white shadow-sm",
+  출결: "bg-orange-600 text-white shadow-sm",
+  기타: "bg-slate-600 text-white shadow-sm",
+};
+
 const SAMPLE_PAGES = [
   {
     page: "1(샘플)·2행",
-    studentLabel: "1번 홍길동",
+    studentLabel: "18번 공시안",
     hasCreativeHeader: true,
     rawCellText:
-      "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로  수업에 참여함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 캔바를 활용함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
-    text: "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 캔바를 활용함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
+      "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 내용을 이해함.  통신 예절을 지킴. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
+    text: "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 내용을 이해함. 통신 예절을 지킴. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",
   },
 ];
 
+// 본문 내 일반 단어('결과' 등)로 출결이 오분류되지 않도록 헤더/본문 키워드를 분리
 function detectSectionTag(headerText = "", cellText = "") {
-  const h = `${headerText} ${cellText}`.replace(/\s+/g, " ");
+  const h = String(headerText || "").replace(/\s+/g, " ");
+  const c = String(cellText || "").replace(/\s+/g, " ");
+
   if (/행동특성|종합의견|행발/.test(h)) return "행발";
   if (/창의적\s*체험활동|자율·자치|동아리|진로활동|스포츠클럽|봉사활동|창체/.test(h)) {
     return "창체";
   }
-  if (/출결|수업\s*일수|출석\s*일수|결석|지각|조퇴|결과/.test(h)) return "출결";
-  if (/교과학습|국어:|수학:|사회:|과학:|도덕:|실과:|음악:|미술:|체육:|영어:|교발/.test(h)) {
-    return "교발";
-  }
+  if (/교과학습|세부능력|특기사항|교발/.test(h)) return "교발";
+  if (/출결|수업\s*일수|출석\s*일수|결석|지각|조퇴/.test(h)) return "출결";
+
+  // 헤더가 모호할 때만 본문 패턴으로 판별 ('결과' 단독 단어 제외)
+  if (/국어:|수학:|사회:|과학:|도덕:|실과:|음악:|미술:|체육:|영어:/.test(c)) return "교발";
+  if (/행동특성|종합의견/.test(c)) return "행발";
+  if (/창의적\s*체험활동|자율·자치|방과후학교스포츠클럽|스포츠클럽/.test(c)) return "창체";
+  if (/(?:수업|출석)\s*일수\s*\d+\s*일/.test(c) && c.length < 40) return "출결";
   return "기타";
 }
 
@@ -163,6 +178,23 @@ function isSimpleListSentence(sentence) {
     .filter(Boolean);
   if (parts.length < 2) return false;
   return parts.every((p) => LIST_ONLY_PHRASES.has(p) || p.length <= 4);
+}
+
+function renderHighlightedContext(ctx) {
+  const parts = String(ctx || "").split(/(\[공백\s*\d+칸\])/g);
+  return parts.map((part, idx) => {
+    if (/^\[공백\s*\d+칸\]$/.test(part)) {
+      return (
+        <mark
+          key={idx}
+          className="mx-0.5 rounded bg-rose-200 px-1 py-0.5 font-bold text-rose-900 ring-1 ring-rose-400"
+        >
+          {part}
+        </mark>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
 }
 
 async function extractSpreadsheetPages(file) {
@@ -320,8 +352,8 @@ function inspectPages(pages) {
           level: "error",
           msg:
             n < 0 || n === 0
-              ? `비정상 출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`
-              : `출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`,
+              ? `비정상 출석일수 ${n}일 (필수 수정: 기준 ${RULES.attendanceDays}일)`
+              : `출석일수 ${n}일 (필수 수정: 기준 ${RULES.attendanceDays}일)`,
         });
       }
     });
@@ -367,7 +399,7 @@ function inspectPages(pages) {
     dateParenMatches.forEach((m) => {
       const raw = m[0];
       if (/^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(raw)) return;
-      if (raw.includes("~")) return; // 위 물결표 규칙에서 이미 처리
+      if (raw.includes("~")) return;
 
       const section = findSectionAtIndex(text, m.index ?? 0);
       const twoDateMatch = raw.match(
@@ -432,7 +464,6 @@ function inspectPages(pages) {
       }
     });
 
-    // 화상회의 도구 '줌' 전용 탐지 ('줌.', '줌으로써' 등 어미 제외)
     const zoomMatches = [...text.matchAll(ZOOM_PLATFORM_REGEX)];
     if (zoomMatches.length > 0) {
       const firstZoom = zoomMatches[0];
@@ -513,27 +544,34 @@ function inspectPages(pages) {
       });
     }
 
-    // 연속 공백(띄어쓰기 2번 이상) — 필수 수정(error), 학년·반 사이 공백 예외
+    // 연속 공백(띄어쓰기 2번 이상) — 각각 분리 표시 + [공백 N칸] 강조, 학년·반 사이 공백 예외
     const spaceCheckSource = cellSource.replace(/(\d+학년)[ \t]{2,}(\d+반)/g, "$1 $2");
-    const doubleSpaceMatches = [...spaceCheckSource.matchAll(/([^\s|]{1,12})[ \t]{2,}([^\s|]{1,12})/g)];
-    if (doubleSpaceMatches.length > 0) {
-      const first = doubleSpaceMatches[0];
-      const section = findSectionAtIndex(spaceCheckSource, first.index ?? 0);
-      const examples = [...new Set(doubleSpaceMatches.map((m) => `${m[1]}  ${m[2]}`))]
-        .slice(0, 3)
-        .join(", ");
-      const ctxStart = Math.max(0, first.index - 30);
-      const ctxEnd = Math.min(spaceCheckSource.length, first.index + first[0].length + 30);
+    const doubleSpaceMatches = [
+      ...spaceCheckSource.matchAll(/([^\s|]{1,12})([ \t]{2,})([^\s|]{1,12})/g),
+    ];
+    doubleSpaceMatches.forEach((m) => {
+      const leftWord = m[1];
+      const spaces = m[2];
+      const rightWord = m[3];
+      const matchIdx = m.index ?? 0;
+      const section = findSectionAtIndex(spaceCheckSource, matchIdx);
+      const spaceCount = spaces.length;
+      const ctxStart = Math.max(0, matchIdx - 22);
+      const ctxEnd = Math.min(spaceCheckSource.length, matchIdx + m[0].length + 22);
+      const beforeText = spaceCheckSource.slice(ctxStart, matchIdx + leftWord.length).trimStart();
+      const afterText = spaceCheckSource
+        .slice(matchIdx + leftWord.length + spaces.length, ctxEnd)
+        .trimEnd();
       issues.push({
         page,
         section,
         studentLabel,
         type: "오타/띄어쓰기",
         level: "error",
-        msg: `연속 공백(띄어쓰기 2번 이상): ${examples}`,
-        context: `…${spaceCheckSource.slice(ctxStart, ctxEnd).trim()}…`,
+        msg: `연속 공백(${spaceCount}칸): '${leftWord}' [공백 ${spaceCount}칸] '${rightWord}'`,
+        context: `…${beforeText}[공백 ${spaceCount}칸]${afterText}…`,
       });
-    }
+    });
 
     const spacePunctMatches = [...cellSource.matchAll(/([가-힣0-9])\s+([,.)])(?![|])/g)];
     if (spacePunctMatches.length > 0) {
@@ -651,6 +689,7 @@ function inspectPages(pages) {
     });
   });
 
+  // 스포츠클럽 기재 누락 — 필수 수정(error)
   const studentUnits = pages.filter((p) => p.text !== "__MISSING_CREATIVE_HEADER__");
   if (studentUnits.length > 0 && !hasSportsClubAnywhere) {
     const scope =
@@ -660,8 +699,8 @@ function inspectPages(pages) {
       section: "창체",
       studentLabel: "전체",
       type: "창체",
-      level: "warn",
-      msg: "스포츠클럽 기재 없음",
+      level: "error",
+      msg: "스포츠클럽 기재 누락 (필수 수정)",
     });
   }
 
@@ -1103,6 +1142,8 @@ export default function App() {
                           const detailKey = `${group.studentLabel}::${row.key}`;
                           const detailOpen = !!openDetails[detailKey];
                           const hasCtx = row.contexts.length > 0;
+                          const sectionClass =
+                            SECTION_BADGE_STYLES[row.section] || SECTION_BADGE_STYLES.기타;
 
                           return (
                             <div
@@ -1117,7 +1158,9 @@ export default function App() {
                                     isError ? "text-rose-500" : "text-amber-500"
                                   }`}
                                 />
-                                <span className="rounded-md bg-slate-800 px-2 py-0.5 text-xs font-semibold text-white">
+                                <span
+                                  className={`inline-flex min-w-[46px] items-center justify-center rounded-lg px-2.5 py-1 text-xs font-bold tracking-wide ${sectionClass}`}
+                                >
                                   {row.section}
                                 </span>
                                 <span
@@ -1129,7 +1172,9 @@ export default function App() {
                                 >
                                   {row.type}
                                 </span>
-                                <span className="font-medium text-slate-900">{row.msg}</span>
+                                <span className="font-medium text-slate-900">
+                                  {renderHighlightedContext(row.msg)}
+                                </span>
                                 {row.count > 1 && (
                                   <span className="rounded bg-slate-200/80 px-1.5 py-0.5 text-xs font-semibold text-slate-700">
                                     ×{row.count}
@@ -1163,7 +1208,7 @@ export default function App() {
                                       <span className="mr-2 font-semibold text-slate-500">
                                         {row.pages[i]}
                                       </span>
-                                      {ctx}
+                                      {renderHighlightedContext(ctx)}
                                     </div>
                                   ))}
                                 </div>

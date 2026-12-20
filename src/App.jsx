@@ -88,7 +88,7 @@ const SAMPLE_PAGES = [
     studentLabel: "1번 홍길동",
     hasCreativeHeader: true,
     rawCellText:
-      "(쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역할 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
+      "(쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 이상, 이하, 초과, 미만의 뜻을 설명함.  성실히함. 역할 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
     text: "(쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역할 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
   },
 ];
@@ -321,6 +321,27 @@ function inspectPages(pages) {
         });
       }
     });
+
+    // 연속 공백(띄어쓰기 2번 이상) 탐지
+    const doubleSpaceMatches = [...cellSource.matchAll(/([^\s|]{1,12})[ \t]{2,}([^\s|]{1,12})/g)];
+    if (doubleSpaceMatches.length > 0) {
+      const first = doubleSpaceMatches[0];
+      const examples = [
+        ...new Set(doubleSpaceMatches.map((m) => `${m[1]}  ${m[2]}`)),
+      ]
+        .slice(0, 3)
+        .join(", ");
+      const ctxStart = Math.max(0, first.index - 30);
+      const ctxEnd = Math.min(cellSource.length, first.index + first[0].length + 30);
+      issues.push({
+        page,
+        studentLabel,
+        type: "오타/띄어쓰기",
+        level: "warn",
+        msg: `연속 공백(띄어쓰기 2번 이상): ${examples}`,
+        context: `…${cellSource.slice(ctxStart, ctxEnd).trim()}…`,
+      });
+    }
 
     const spacePunctMatches = [...cellSource.matchAll(/([가-힣0-9])\s+([,.)])(?![|])/g)];
     if (spacePunctMatches.length > 0) {

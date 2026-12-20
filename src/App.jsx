@@ -28,28 +28,28 @@ const RULES = {
     { find: "책마루 전시회", replace: "책 축제 또는 책 행사", level: "error" },
     { find: "커리어넷", replace: "진로 정보 사이트", level: "error" },
     { find: "롯데월드", replace: "기관/업체명 삭제 또는 순화", level: "error" },
-    { find: "스크래치", replace: "블록형 코딩 도구", level: "warn" },
-    { find: "엔트리", replace: "블록형 코딩 도구", level: "warn" },
-    { find: "유튜브", replace: "동영상 플랫폼", level: "warn" },
-    { find: "구글", replace: "포털사이트/검색엔진", level: "warn" },
-    { find: "네이버", replace: "포털사이트", level: "warn" },
-    { find: "캔바", replace: "디자인 제작 플랫폼", level: "warn" },
-    { find: "미리캔버스", replace: "디자인 제작 플랫폼", level: "warn" },
-    { find: "망고보드", replace: "디자인 제작 플랫폼", level: "warn" },
-    { find: "패들렛", replace: "온라인 협업 도구", level: "warn" },
-    { find: "노션", replace: "온라인 협업 도구", level: "warn" },
-    { find: "퀴즈렛", replace: "학습 도구", level: "warn" },
-    { find: "카훗", replace: "학습 도구", level: "warn" },
-    { find: "띵커벨", replace: "학습 도구", level: "warn" },
-    { find: "클래스팅", replace: "학급 소통 플랫폼", level: "warn" },
-    { find: "위두랑", replace: "학급 소통 플랫폼", level: "warn" },
-    { find: "줌", replace: "화상회의 도구", level: "warn" },
-    { find: "챗GPT", replace: "인공지능 도구", level: "warn" },
-    { find: "코파일럿", replace: "인공지능 도구", level: "warn" },
-    { find: "GPT", replace: "인공지능 도구", level: "warn" },
-    { find: "카카오톡", replace: "메신저 서비스", level: "warn" },
-    { find: "아이패드", replace: "태블릿PC", level: "warn" },
-    { find: "MBTI", replace: "성격유형 검사", level: "warn" },
+    { find: "스크래치", replace: "블록형 코딩 도구", level: "error" },
+    { find: "엔트리", replace: "블록형 코딩 도구", level: "error" },
+    { find: "유튜브", replace: "동영상 플랫폼", level: "error" },
+    { find: "구글", replace: "포털사이트/검색엔진", level: "error" },
+    { find: "네이버", replace: "포털사이트", level: "error" },
+    { find: "캔바", replace: "디자인 제작 플랫폼", level: "error" },
+    { find: "미리캔버스", replace: "디자인 제작 플랫폼", level: "error" },
+    { find: "망고보드", replace: "디자인 제작 플랫폼", level: "error" },
+    { find: "패들렛", replace: "온라인 협업 도구", level: "error" },
+    { find: "노션", replace: "온라인 협업 도구", level: "error" },
+    { find: "퀴즈렛", replace: "학습 도구", level: "error" },
+    { find: "카훗", replace: "학습 도구", level: "error" },
+    { find: "띵커벨", replace: "학습 도구", level: "error" },
+    { find: "클래스팅", replace: "학급 소통 플랫폼", level: "error" },
+    { find: "위두랑", replace: "학급 소통 플랫폼", level: "error" },
+    { find: "줌", replace: "화상회의 도구", level: "error" },
+    { find: "챗GPT", replace: "인공지능 도구", level: "error" },
+    { find: "코파일럿", replace: "인공지능 도구", level: "error" },
+    { find: "GPT", replace: "인공지능 도구", level: "error" },
+    { find: "카카오톡", replace: "메신저 서비스", level: "error" },
+    { find: "아이패드", replace: "태블릿PC", level: "error" },
+    { find: "MBTI", replace: "성격유형 검사", level: "error" },
   ],
   typoRules: [
     { find: "가을운동회", replace: "가을 운동회", level: "warn" },
@@ -104,8 +104,8 @@ const SAMPLE_PAGES = [
     studentLabel: "1번 홍길동",
     hasCreativeHeader: true,
     rawCellText:
-      "(쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 아주 체험의 날에 캔바와 패들렛을 활용함. 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역할 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
-    text: "(쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 아주 체험의 날에 캔바와 패들렛을 활용함. 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역할 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
+      "6학년  2반 | (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 아주 체험의 날에 줌과 캔바를 활용함. 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역할 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
+    text: "6학년  2반 | (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 아주 체험의 날에 줌과 캔바를 활용함. 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역할 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
   },
 ];
 
@@ -344,7 +344,9 @@ function inspectPages(pages) {
       }
     });
 
-    const doubleSpaceMatches = [...cellSource.matchAll(/([^\s|]{1,12})[ \t]{2,}([^\s|]{1,12})/g)];
+    // 연속 공백(띄어쓰기 2번 이상) 탐지 — 학년·반 사이 공백은 예외
+    const spaceCheckSource = cellSource.replace(/(\d+학년)[ \t]{2,}(\d+반)/g, "$1 $2");
+    const doubleSpaceMatches = [...spaceCheckSource.matchAll(/([^\s|]{1,12})[ \t]{2,}([^\s|]{1,12})/g)];
     if (doubleSpaceMatches.length > 0) {
       const first = doubleSpaceMatches[0];
       const examples = [
@@ -353,14 +355,14 @@ function inspectPages(pages) {
         .slice(0, 3)
         .join(", ");
       const ctxStart = Math.max(0, first.index - 30);
-      const ctxEnd = Math.min(cellSource.length, first.index + first[0].length + 30);
+      const ctxEnd = Math.min(spaceCheckSource.length, first.index + first[0].length + 30);
       issues.push({
         page,
         studentLabel,
         type: "오타/띄어쓰기",
         level: "warn",
         msg: `연속 공백(띄어쓰기 2번 이상): ${examples}`,
-        context: `…${cellSource.slice(ctxStart, ctxEnd).trim()}…`,
+        context: `…${spaceCheckSource.slice(ctxStart, ctxEnd).trim()}…`,
       });
     }
 

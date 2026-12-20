@@ -147,8 +147,8 @@ const SAMPLE_PAGES = [
     studentLabel: "18번 홍길동",
     hasCreativeHeader: true,
     rawCellText:
-      "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
-    text: "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
+      "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
+    text: "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
   },
 ];
 
@@ -387,6 +387,45 @@ function inspectPages(pages) {
               : `출석일수 ${n}일 (필수 수정: 기준 ${RULES.attendanceDays}일)`,
         });
       }
+    });
+
+    // 연도/월/일 마침표 뒤 불필요한 공백 (예: '2026. 08.21.' → '2026.08.21.') — 필수 수정
+    const spacedDateMatches = [
+      ...text.matchAll(/\b(202\d)\.\s+(\d{1,2})\.\s*(\d{1,2})\.?/g),
+    ];
+    spacedDateMatches.forEach((m) => {
+      const [, y, mo, d] = m;
+      const fixed = `${y}.${mo.padStart(2, "0")}.${d.padStart(2, "0")}.`;
+      const idx = m.index ?? 0;
+      const section = findSectionAtIndex(text, idx);
+      issues.push({
+        page,
+        section,
+        studentLabel,
+        type: "기간표기",
+        level: "error",
+        msg: `'${m[0].trim()}' → '${fixed}' (날짜 마침표 뒤 공백 제거)`,
+        context: `…${text.slice(Math.max(0, idx - 18), Math.min(text.length, idx + m[0].length + 18)).trim()}…`,
+      });
+    });
+
+    // 1학기 시작일 오기 (예: '2026.03.02.', '2026.02.01.') → '2026.03.01.' — 필수 수정
+    const wrongSemesterStartMatches = [
+      ...text.matchAll(/\b2026\.(?:02\.01\.|03\.02\.|2\.1\.|3\.2\.)/g),
+    ];
+    wrongSemesterStartMatches.forEach((m) => {
+      const raw = m[0];
+      const idx = m.index ?? 0;
+      const section = findSectionAtIndex(text, idx);
+      issues.push({
+        page,
+        section,
+        studentLabel,
+        type: "기간표기",
+        level: "error",
+        msg: `'${raw}' → '2026.03.01.' (1학기 시작일 01. 확인)`,
+        context: `…${text.slice(Math.max(0, idx - 22), Math.min(text.length, idx + raw.length + 22)).trim()}…`,
+      });
     });
 
     const tildeMatches = [

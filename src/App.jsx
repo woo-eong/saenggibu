@@ -57,7 +57,7 @@ const LIST_ONLY_PHRASES = new Set([
 const SAMPLE_PAGES = [
   {
     page: 1,
-    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 친구를 돕고, 의견을 나누며, 규칙을 지키고, 발표에 참여함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
+    text: "2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 이상, 이하, 초과, 미만의 뜻을 설명함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
   },
 ];
 
@@ -151,6 +151,29 @@ function inspectPages(pages) {
       });
     }
 
+    // 기간/날짜 물결표(~) 금지 체크 -> (2026.03.01-2026.08.20) 형식 권장
+    const tildeMatches = [
+      ...text.matchAll(/\d{2,4}\.\d{1,2}\.\d{1,2}\.?\s*~\s*\d{0,4}\.?\d{0,2}\.?\d{0,2}\.?/g),
+    ];
+    if (tildeMatches.length > 0) {
+      tildeMatches.forEach((m) => {
+        const fixed = m[0].replace(/\.?\s*~\s*/g, "-").replace(/\.$/, "");
+        issues.push({
+          page,
+          type: "기간표기",
+          level: "error",
+          msg: `물결표(~) 사용 금지: '${m[0].trim()}' → '(${fixed})' 형식으로 수정`,
+        });
+      });
+    } else if (text.includes("~")) {
+      issues.push({
+        page,
+        type: "기간표기",
+        level: "error",
+        msg: "물결표(~) 발견 — 기간은 (2026.03.01-2026.08.20) 형식으로 수정",
+      });
+    }
+
     RULES.replacements.forEach(({ find, replace, level }) => {
       if (text.includes(find)) {
         issues.push({
@@ -174,7 +197,7 @@ function inspectPages(pages) {
     });
 
     const cleaned = text.replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}/g, "");
-    const specials = cleaned.match(/[°×÷±*=<>@#$%^&~`]/g);
+    const specials = cleaned.match(/[°×÷±*=<>@#$%^&`]/g);
     if (specials) {
       issues.push({
         page,

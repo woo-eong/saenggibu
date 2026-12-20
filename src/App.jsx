@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import * as XLSX from "xlsx";
 import { Upload, Download, AlertTriangle, CheckCircle2, Search, RotateCcw } from "lucide-react";
 
 const RULES = {
@@ -106,6 +107,24 @@ async function extractPdfPages(file) {
   return pages;
 }
 
+async function extractSpreadsheetPages(file) {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: "array" });
+  const pages = [];
+  wb.SheetNames.forEach((sheetName, idx) => {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: "" });
+    const text = rows
+      .map((row) => row.map((cell) => String(cell ?? "").trim()).filter(Boolean).join(" | "))
+      .filter(Boolean)
+      .join(" . ");
+    pages.push({
+      page: `${idx + 1}(${sheetName})`,
+      text: normalizeCommaSpacing(stripWatermark(text)),
+    });
+  });
+  return pages.length ? pages : [{ page: 1, text: "" }];
+}
+
 function inspectPages(pages) {
   const issues = [];
   let hasSportsClubAnywhere = false;
@@ -151,7 +170,6 @@ function inspectPages(pages) {
       });
     }
 
-    // 기간/날짜 물결표(~) 금지 체크 -> (2026.03.01-2026.08.20) 형식 권장
     const tildeMatches = [
       ...text.matchAll(/\d{2,4}\.\d{1,2}\.\d{1,2}\.?\s*~\s*\d{0,4}\.?\d{0,2}\.?\d{0,2}\.?/g),
     ];
@@ -241,9 +259,8 @@ function inspectPages(pages) {
   });
 
   if (pages.length > 0 && !hasSportsClubAnywhere) {
-    const lastPage = pages[pages.length - 1].page;
     issues.unshift({
-      page: `1~${lastPage}`,
+      page: `1~${pages.length}`,
       type: "창체",
       level: "warn",
       msg: "스포츠클럽 없음",
@@ -275,7 +292,10 @@ export default function App() {
     if (!file) return;
     setLoading(true);
     try {
-      const extracted = await extractPdfPages(file);
+      const lower = file.name.toLowerCase();
+      const extracted = lower.endsWith(".pdf")
+        ? await extractPdfPages(file)
+        : await extractSpreadsheetPages(file);
       setFileName(file.name);
       setPages(extracted);
     } finally {
@@ -285,7 +305,7 @@ export default function App() {
 
   const downloadCsv = () => {
     const rows = [
-      ["페이지", "구분", "심각도", "내용"],
+      ["페이지/시트", "구분", "심각도", "내용"],
       ...issues.map((i) => [i.page, i.type, i.level, i.msg]),
     ];
     const csv =
@@ -297,7 +317,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${fileName.replace(/\.pdf$/i, "")}_점검결과.csv`;
+    a.download = `${fileName.replace(/\.(pdf|xlsx|xls|csv)$/i, "")}_점검결과.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -309,14 +329,19 @@ export default function App() {
           <div>
             <h1 className="text-xl font-bold">서울아주초 생기부 종합일람표 점검기</h1>
             <p className="text-sm text-slate-500">
-              브라우저에서만 PDF를 읽습니다 · 현재: {fileName} ({pages.length}쪽)
+              브라우저에서만 파일을 읽습니다 · 현재: {fileName} ({pages.length}단위)
             </p>
           </div>
           <div className="flex gap-2">
             <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
               <Upload className="h-4 w-4" />
-              {loading ? "분석 중..." : "PDF 업로드"}
-              <input type="file" accept="application/pdf" onChange={onFile} className="hidden" />
+              {loading ? "분석 중..." : "PDF/엑셀 업로드"}
+              <input
+                type="file"
+                accept=".pdf,.xlsx,.xls,.csv,application/pdf"
+                onChange={onFile}
+                className="hidden"
+              />
             </label>
             <button
               onClick={() => {
@@ -361,7 +386,7 @@ export default function App() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="쪽수, 창체, 인물명, 행사명 검색..."
+              placeholder="시트/쪽수, 창체, 인물명, 행사명 검색..."
               className="w-full text-sm outline-none"
             />
           </div>
@@ -380,7 +405,7 @@ export default function App() {
                     }`}
                   />
                   <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold">
-                    {it.page}쪽
+                    {it.page}
                   </span>
                   <span className="rounded bg-blue-50 px-2 py-0.5 text-blue-700">
                     {it.type}

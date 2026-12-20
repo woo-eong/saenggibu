@@ -117,7 +117,7 @@ const SECTION_BADGE_INLINE = {
 const SAMPLE_PAGES = [
   {
     page: "1(샘플)·2행",
-    studentLabel: "18번 공시안",
+    studentLabel: "18번 홍길동",
     hasCreativeHeader: true,
     rawCellText:
       "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 내용을 이해함.  통신 예절을 지킴. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 도움을 줌으로써 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.07.01-2026.08.31.) 기재.",

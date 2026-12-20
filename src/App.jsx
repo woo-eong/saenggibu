@@ -13,7 +13,6 @@ import {
 
 const RULES = {
   attendanceDays: 191,
-  clauseCommaThreshold: 2,
   allowedDotPhrases: ["자율·자치/동아리/진로활동", "자율·자치"],
   replacements: [
     { find: "아주한마음운동회", replace: "가을운동회", level: "error" },
@@ -45,8 +44,9 @@ const RULES = {
   ],
 };
 
+// 문장/절을 잇는 연결어미 + 쉼표 (1개만 있어도 경고)
 const CLAUSE_COMMA_REGEX =
-  /(하고|하며|면서|고|며|지만|으나|되|하여|해서|으로서|으로써|통해|따라|위해|므로|등으로)\s*,/g;
+  /([가-힣]+(?:하고|하며|하면서|고|며|지만|으나|되|하여|해서|로서|으로써|통해|따라|위해|므로|등으로))\s*,/g;
 
 const LIST_ONLY_PHRASES = new Set([
   "이상",
@@ -67,7 +67,7 @@ const LIST_ONLY_PHRASES = new Set([
 const SAMPLE_PAGES = [
   {
     page: "1(샘플)",
-    text: "자율·자치/동아리/진로활동. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 선율·리듬·화음 등 음악적 요소를 익히고 선동열·이승엽 선수를 조사함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
+    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 친구를 돕고, 발표에 참여함. 자율·자치/동아리/진로활동. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 선율·리듬·화음 등 음악적 요소를 익히고 선동열·이승엽 선수를 조사함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
   },
 ];
 
@@ -90,7 +90,11 @@ function stripAllowedDotPhrases(text) {
 function isSimpleListSentence(sentence) {
   const parts = sentence
     .split(",")
-    .map((p) => p.replace(/(의\s*뜻.*|을\s*설명.*|을\s*구분.*|을\s*파악.*)$/g, "").trim())
+    .map((p) =>
+      p
+        .replace(/(의\s*뜻.*|을\s*설명.*|을\s*구분.*|을\s*파악.*|등.*|함\.?)$/g, "")
+        .trim()
+    )
     .filter(Boolean);
   if (parts.length < 2) return false;
   return parts.every((p) => LIST_ONLY_PHRASES.has(p) || p.length <= 4);
@@ -238,7 +242,6 @@ function inspectPages(pages) {
       });
     }
 
-    // 가운뎃점 계열: 자율·자치 등 허용 표현 제외 후 실제 사용된 단어·문맥 추출
     const dotTargetText = stripAllowedDotPhrases(cleaned);
     const dotTokenMatches = [
       ...dotTargetText.matchAll(/[^\s|.,()[\]"'“”‘’]*[·ㆍ•∙﹒][^\s|.,()[\]"'“”‘’]*/g),
@@ -258,24 +261,21 @@ function inspectPages(pages) {
       });
     });
 
-    text.split(/[.!?]/).forEach((rawSent) => {
+    // 문장 내 절 연결 쉼표(~~하고, ~~하며, ~~고, 등) 탐지
+    text.split(/[.!?|]/).forEach((rawSent) => {
       const sent = rawSent.trim();
       if (!sent || !sent.includes(",")) return;
       if (isSimpleListSentence(sent)) return;
 
       const clauseMatches = [...sent.matchAll(CLAUSE_COMMA_REGEX)];
-      const totalCommas = (sent.match(/,/g) || []).length;
-
-      if (
-        clauseMatches.length >= RULES.clauseCommaThreshold ||
-        (clauseMatches.length >= 1 && totalCommas >= 3)
-      ) {
-        const patterns = [...new Set(clauseMatches.map((m) => m[0].replace(/\s+/g, "")))].join(" ");
+      if (clauseMatches.length >= 1) {
+        const examples = [...new Set(clauseMatches.map((m) => `${m[1]},`))].join(" ");
         issues.push({
           page,
           type: "문체",
           level: "warn",
-          msg: `절 연결 쉼표(${patterns}, ${totalCommas}개) · ${sent.slice(0, 42)}…`,
+          msg: `절 연결 쉼표(${examples}) → 쉼표 제거 권장`,
+          context: sent,
         });
       }
     });
@@ -294,7 +294,7 @@ function inspectPages(pages) {
   return issues;
 }
 
-const TYPE_FILTERS = ["전체", "기간표기", "용어", "인물명", "특수문자", "기호", "문체", "창체", "출결"];
+const TYPE_FILTERS = ["전체", "문체", "기간표기", "용어", "인물명", "특수문자", "기호", "창체", "출결"];
 
 export default function App() {
   const [fileName, setFileName] = useState("샘플 데이터");
@@ -313,7 +313,9 @@ export default function App() {
     return issues.filter((it) => {
       if (levelFilter !== "all" && it.level !== levelFilter) return false;
       if (typeFilter !== "전체" && it.type !== typeFilter) return false;
-      if (q && !`${it.page} ${it.type} ${it.msg} ${it.context || ""}`.toLowerCase().includes(q)) return false;
+      if (q && !`${it.page} ${it.type} ${it.msg} ${it.context || ""}`.toLowerCase().includes(q)) {
+        return false;
+      }
       return true;
     });
   }, [issues, levelFilter, typeFilter, query]);
@@ -402,7 +404,9 @@ export default function App() {
           <div>
             <h1 className="text-lg font-bold tracking-tight">서울아주초 생기부 종합일람표 점검기</h1>
             <p className="text-xs text-slate-500">
-              로컬 브라우저 처리 · <span className="font-medium text-slate-700">{fileName}</span> ({pages.length}단위 · 표시 {displayRows.length}항목)
+              로컬 브라우저 처리 ·{" "}
+              <span className="font-medium text-slate-700">{fileName}</span> ({pages.length}단위 ·
+              표시 {displayRows.length}항목)
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -523,8 +527,8 @@ export default function App() {
                     key={row.key}
                     className={`rounded-xl border-l-4 px-3.5 py-2.5 text-sm ${
                       isError
-                        ? "border-l-red-500 bg-red-50/40 border border-red-100"
-                        : "border-l-amber-500 bg-amber-50/40 border border-amber-100"
+                        ? "border border-red-100 border-l-red-500 bg-red-50/40"
+                        : "border border-amber-100 border-l-amber-500 bg-amber-50/40"
                     }`}
                   >
                     <div className="flex flex-wrap items-center gap-2">
@@ -563,7 +567,10 @@ export default function App() {
                       <div className="mt-2 space-y-1 pl-6 text-xs text-slate-600">
                         {row.contexts.length > 0 ? (
                           row.contexts.slice(0, 10).map((ctx, i) => (
-                            <div key={i} className="rounded bg-white px-2.5 py-1 ring-1 ring-slate-200">
+                            <div
+                              key={i}
+                              className="rounded bg-white px-2.5 py-1 ring-1 ring-slate-200"
+                            >
                               <span className="mr-2 font-semibold text-slate-500">
                                 {row.pages[i]}
                               </span>

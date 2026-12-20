@@ -192,7 +192,11 @@ function inspectPages(pages) {
     ];
     if (tildeMatches.length > 0) {
       tildeMatches.forEach((m) => {
-        const fixed = m[0].replace(/\.?\s*~\s*/g, "-").replace(/\.$/, "");
+        const parts = m[0]
+          .split("~")
+          .map((p) => p.trim().replace(/\.+$/, ""))
+          .filter(Boolean);
+        const fixed = parts.map((p) => `${p}.`).join("-");
         issues.push({
           page,
           type: "기간표기",
@@ -205,7 +209,7 @@ function inspectPages(pages) {
         page,
         type: "기간표기",
         level: "error",
-        msg: "물결표(~) 발견 → (2026.03.01-2026.08.20) 형식 권장",
+        msg: "물결표(~) 발견 → (2026.03.01.-2026.08.20.) 형식 권장",
       });
     }
 

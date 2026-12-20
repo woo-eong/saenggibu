@@ -18,6 +18,7 @@ import {
 const RULES = {
   attendanceDays: 191,
   allowedDotPhrases: ["자율·자치/동아리/진로활동", "자율·자치"],
+  allowedCenters: ["발명교육센터", "영재교육원"],
   replacements: [
     { find: "아주한마음운동회", replace: "가을운동회", level: "error" },
     { find: "아주 한마음 운동회", replace: "가을운동회", level: "error" },
@@ -87,7 +88,7 @@ const SAMPLE_PAGES = [
     page: "1(샘플)·2행",
     studentLabel: "1번 홍길동",
     hasCreativeHeader: true,
-    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
+    text: "(쑥쑥 줄넘기반 : 방과후학교스포츠클럽). 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
   },
 ];
 
@@ -170,7 +171,6 @@ async function extractSpreadsheetPages(file) {
       const cells = row.map((c) => String(c ?? "").trim());
       if (!cells.some(Boolean)) return;
 
-      // 표 부제행(자율·자치/동아리/진로활동, 봉사활동 실적 등)은 학생 데이터로 취급하지 않음
       if (
         cells.some((c) =>
           /^(자율·자치\/동아리\/진로활동|봉사활동\s*실적|수업\s*일수|결석\s*일수|지각|조퇴|결과|특기사항)$/.test(
@@ -235,7 +235,7 @@ function inspectPages(pages) {
 
     const text = normalizeCommaSpacing(stripWatermark(rawText));
 
-    if (text.includes("스포츠클럽")) {
+    if (text.includes("스포츠클럽") || text.includes("방과후학교스포츠클럽")) {
       hasSportsClubAnywhere = true;
     }
 
@@ -255,16 +255,6 @@ function inspectPages(pages) {
         });
       }
     });
-
-    if (text.includes("스포츠클럽") && /(참여함|활동함|노력함|우수|태도)/.test(text)) {
-      issues.push({
-        page,
-        studentLabel,
-        type: "창체",
-        level: "warn",
-        msg: "스포츠클럽에 클럽명 외 서술 내용 포함 가능성",
-      });
-    }
 
     const tildeMatches = [
       ...text.matchAll(/\d{2,4}\.\d{1,2}\.\d{1,2}\.?\s*~\s*\d{0,4}\.?\d{0,2}\.?\d{0,2}\.?/g),

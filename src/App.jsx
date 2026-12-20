@@ -3,8 +3,10 @@ import { Upload, Download, AlertTriangle, CheckCircle2, Search, RotateCcw } from
 
 const RULES = {
   attendanceDays: 191,
+  middleDotWarnThreshold: 1,
   replacements: [
     { find: "아주한마음운동회", replace: "가을운동회", level: "error" },
+    { find: "아주 한마음 운동회", replace: "가을운동회", level: "error" },
     { find: "책마루 전시회", replace: "책 축제 또는 책 행사", level: "error" },
     { find: "커리어넷", replace: "진로 정보 사이트", level: "error" },
     { find: "롯데월드", replace: "기관/업체명 삭제 또는 순화", level: "error" },
@@ -19,16 +21,23 @@ const RULES = {
     { find: "아이패드", replace: "태블릿PC", level: "warn" },
     { find: "MBTI", replace: "성격유형 검사", level: "warn" },
   ],
+  realPeople: [
+    "선동열",
+    "이승엽",
+    "최중락",
+    "배준서",
+    "김나래",
+    "장기려",
+    "김도영",
+    "하인리히 쿠비스",
+    "서재필",
+  ],
 };
 
 const SAMPLE_PAGES = [
   {
     page: 1,
-    text: "출석일수 191일. 교과학습발달상황: 수학, 영어 성취를 보임. 창의적 체험활동: 자율, 동아리(독서부 - 책마루 전시회에서 발표함.), 학교스포츠클럽(배드민턴부). 행동특성 및 종합의견: 친구를 잘 도와줌, 성실함, 책임감 있음, 바른 태도.",
-  },
-  {
-    page: 2,
-    text: "출석일수 190일. 창의적 체험활동: 자율, 학교스포츠클럽(탁구부 - 매주 열심히 참여함). 아주한마음운동회에 참여함. 커리어넷에서 검사함. 2+2=4 × ÷",
+    text: "출석일수 191일. 교과학습발달상황: 수학 180° 회전 이해, 영재교육원·발명교육센터 수료. 창의적 체험활동: 자율, 동아리(독서부 - 책마루 전시회에서 발표함.), 학교스포츠클럽(배드민턴부). 진로: 선동열·이승엽 선수 탐구.",
   },
 ];
 
@@ -65,6 +74,7 @@ function inspectPages(pages) {
   pages.forEach(({ page, text }) => {
     if (!text) return;
 
+    // 출석일수 191일 체크 (명시된 경우만)
     const dayMatches = [...text.matchAll(/(?:출석|수업)\s*일수[^\d]{0,10}(\d{2,3})\s*일/g)];
     dayMatches.forEach((m) => {
       const n = Number(m[1]);
@@ -78,6 +88,7 @@ function inspectPages(pages) {
       }
     });
 
+    // 창체 3영역 존재 여부
     ["자율", "동아리", "스포츠클럽"].forEach((area) => {
       if (!text.includes(area)) {
         issues.push({
@@ -89,6 +100,7 @@ function inspectPages(pages) {
       }
     });
 
+    // 스포츠클럽 발달상황/설명 포함 가능성 체크
     if (text.includes("스포츠클럽") && /(참여함|활동함|노력함|우수|태도)/.test(text)) {
       issues.push({
         page,
@@ -98,6 +110,7 @@ function inspectPages(pages) {
       });
     }
 
+    // 금지/순화 용어 (발명교육센터, 영재교육원은 제외)
     RULES.replacements.forEach(({ find, replace, level }) => {
       if (text.includes(find)) {
         issues.push({
@@ -109,8 +122,24 @@ function inspectPages(pages) {
       }
     });
 
-    const cleaned = text.replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}/g, "");
-    const specials = cleaned.match(/[×÷±*/=<>@#$%^&*~`]/g);
+    // 실존 인물명 체크
+    RULES.realPeople.forEach((person) => {
+      if (text.includes(person)) {
+        issues.push({
+          page,
+          type: "인물명",
+          level: "error",
+          msg: `실존 인물명 확인 필요: '${person}'`,
+        });
+      }
+    });
+
+    // 특수문자 (날짜, 쪽수 1/47, 워터마크 경로 제외 / ° 기호 포함)
+    const cleaned = text
+      .replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}/g, "")
+      .replace(/\b\d+\s*\/\s*\d+\b/g, "")
+      .replace(/서울아주초등학교\/[^\s]+/g, "");
+    const specials = cleaned.match(/[°×÷±*=<>@#$%^&*~`]/g);
     if (specials) {
       issues.push({
         page,
@@ -120,6 +149,18 @@ function inspectPages(pages) {
       });
     }
 
+    // 가운뎃점(·)은 열거형 오탐이 많으므로 경고(warn)로 분리
+    const midDots = (cleaned.match(/·/g) || []).length;
+    if (midDots >= RULES.middleDotWarnThreshold) {
+      issues.push({
+        page,
+        type: "기호",
+        level: "warn",
+        msg: `가운뎃점(·) ${midDots}회 사용 — 지침 기준 확인 필요`,
+      });
+    }
+
+    // AI 쉼표 과다 (문장 내 쉼표 3개 이상)
     text.split(/[.!?]/).forEach((sent) => {
       const commas = (sent.match(/,/g) || []).length;
       if (commas >= 3) {
@@ -243,7 +284,7 @@ export default function App() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="쪽수, 창체, 쉼표, 행사명 검색..."
+              placeholder="쪽수, 창체, 인물명, 행사명 검색..."
               className="w-full text-sm outline-none"
             />
           </div>

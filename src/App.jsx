@@ -29,6 +29,7 @@ const RULES = {
     { find: "아주 한마음 운동회", replace: "가을 운동회", level: "error" },
     { find: "책마루 전시회", replace: "책 축제 또는 책 전시회", level: "error" },
     { find: "책마루", replace: "책 축제 또는 책 전시회", level: "error" },
+    { find: "서울 온 가족 북웨이브 100일 챌린지", replace: "독서 챌린지 또는 교내 독서 활동", level: "error" },
     { find: "서울 북 웨이브 100일 챌린지", replace: "독서 챌린지 또는 교내 독서 활동", level: "error" },
     { find: "서울북웨이브 100일 챌린지", replace: "독서 챌린지 또는 교내 독서 활동", level: "error" },
     { find: "북웨이브 100일 챌린지", replace: "독서 챌린지 또는 교내 독서 활동", level: "error" },
@@ -40,13 +41,13 @@ const RULES = {
     { find: "100일 챌린지", replace: "독서 챌린지 또는 꾸준한 독서 활동", level: "error" },
     { find: "얼티밋 프리스비", replace: "플라잉디스크 또는 원반 던지기 경기", level: "error" },
     { find: "프리스비", replace: "플라잉디스크 또는 원반", level: "error" },
+    { find: "핑거코딩블록", replace: "블록형 코딩 교구", level: "error" },
+    { find: "핑거 코딩 블록", replace: "블록형 코딩 교구", level: "error" },
+    { find: "핑거코딩", replace: "블록형 코딩 교구", level: "error" },
     { find: "커리어넷", replace: "진로 정보 사이트", level: "error" },
     { find: "롯데월드", replace: "기관/업체명 삭제 또는 순화", level: "error" },
     { find: "스크래치", replace: "블록형 코딩 도구", level: "error" },
     { find: "엔트리", replace: "블록형 코딩 도구", level: "error" },
-    { find: "핑거코딩블록", replace: "블록형 코딩 교구", level: "error" },
-    { find: "핑거 코딩 블록", replace: "블록형 코딩 교구", level: "error" },
-    { find: "핑거코딩", replace: "블록형 코딩 교구", level: "error" },
     { find: "유튜브", replace: "동영상 플랫폼", level: "error" },
     { find: "구글", replace: "포털사이트/검색엔진", level: "error" },
     { find: "네이버", replace: "포털사이트", level: "error" },
@@ -95,9 +96,21 @@ const RULES = {
   ],
 };
 
+// 음절·어미 탈락 필수 수정 규칙 (모두 error)
+const ENDING_TYPO_RULES = [
+  { pattern: /(?:^|[\s|("‘“])있으므(?=$|[\s|.,!?)"’”])/g, find: "있으므", replace: "있으므로", level: "error" },
+  { pattern: /(?:^|[\s|("‘“])함으(?=$|[\s|.,!?)"’”])/g, find: "함으", replace: "하므로", level: "error" },
+  { pattern: /(?:^|[\s|("‘“])됨으(?=$|[\s|.,!?)"’”])/g, find: "됨으", replace: "되므로", level: "error" },
+  { pattern: /(?:^|[\s|("‘“])왔으므(?=$|[\s|.,!?)"’”])/g, find: "왔으므", replace: "왔으므로", level: "error" },
+  { pattern: /(?:^|[\s|("‘“])했으므(?=$|[\s|.,!?)"’”])/g, find: "했으므", replace: "했으므로", level: "error" },
+  { pattern: /(?:^|[\s|("‘“])갔으므(?=$|[\s|.,!?)"’”])/g, find: "갔으므", replace: "갔으므로", level: "error" },
+  { pattern: /(?:^|[\s|("‘“])없으므(?=$|[\s|.,!?)"’”])/g, find: "없으므", replace: "없으므로", level: "error" },
+  { pattern: /(?:^|[\s|("‘“])같으므(?=$|[\s|.,!?)"’”])/g, find: "같으므", replace: "같으므로", level: "error" },
+  { pattern: /(?:^|[\s|("‘“])해할(?=$|[\s|.,!?)"’”])/g, find: "해할", replace: "해야 할", level: "error" },
+  { pattern: /파하(?=[고며는던지])/g, find: "파하", replace: "파악하", level: "error" },
+];
+
 // 화상회의 도구 '줌' 전용 탐지
-// - '줌.'처럼 문장 어미로 끝나는 경우 제외 (?!\.)
-// - '줌으로써'처럼 어미+조사로 쓰인 경우 제외 (?!써)
 const ZOOM_PLATFORM_REGEX =
   /(?:줌(?!\.)\s*(?:으로(?!써)|에서|을|를|과|와|에|도|만|까지|부터|수업|회의|화상|링크|화면|미팅|앱|플랫폼|접속|참여|원격|온라인|\(\s*zoom\s*\))|zoom(?:\s*으로|\s*수업|\s*회의|\s*화상)?)/gi;
 
@@ -121,11 +134,11 @@ const LIST_ONLY_PHRASES = new Set([
 ]);
 
 const SECTION_BADGE_INLINE = {
-  교발: { backgroundColor: "#2563eb", color: "#ffffff" }, // 파랑
-  창체: { backgroundColor: "#059669", color: "#ffffff" }, // 초록
-  행발: { backgroundColor: "#7c3aed", color: "#ffffff" }, // 보라
-  출결: { backgroundColor: "#ea580c", color: "#ffffff" }, // 주황
-  기타: { backgroundColor: "#475569", color: "#ffffff" }, // 회색
+  교발: { backgroundColor: "#2563eb", color: "#ffffff" },
+  창체: { backgroundColor: "#059669", color: "#ffffff" },
+  행발: { backgroundColor: "#7c3aed", color: "#ffffff" },
+  출결: { backgroundColor: "#ea580c", color: "#ffffff" },
+  기타: { backgroundColor: "#475569", color: "#ffffff" },
 };
 
 const SAMPLE_PAGES = [
@@ -134,8 +147,8 @@ const SAMPLE_PAGES = [
     studentLabel: "18번 홍길동",
     hasCreativeHeader: true,
     rawCellText:
-      "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 서울 북 웨이브 100일 챌린지에 참여함. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.12.01.-2026.1.29.) 기재.",
-    text: "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 서울 북 웨이브 100일 챌린지에 참여함. | [창체] 줌으로 수업에 참여함. | [행발] 활동기간(2026.12.01.-2026.1.29.) 기재.",
+      "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
+    text: "[교발] 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
   },
 ];
 
@@ -558,6 +571,66 @@ function inspectPages(pages) {
       }
     });
 
+    // 조사('로') 탈락 — 필수 수정(error)
+    const missingRoMatches = [...text.matchAll(/([가-힣]{2,}적으)(?=\s+[가-힣])/g)];
+    missingRoMatches.forEach((m) => {
+      const word = m[1];
+      const idx = m.index ?? 0;
+      const section = findSectionAtIndex(text, idx);
+      const ctx = text.slice(Math.max(0, idx - 15), Math.min(text.length, idx + word.length + 18));
+      issues.push({
+        page,
+        section,
+        studentLabel,
+        type: "오타/띄어쓰기",
+        level: "error",
+        msg: `조사 누락: '${word}' → '${word}로'`,
+        context: `…${ctx.trim()}…`,
+      });
+    });
+
+    // 음절·어미 탈락 — 필수 수정(error)
+    ENDING_TYPO_RULES.forEach(({ pattern, find, replace, level }) => {
+      const regex = new RegExp(pattern.source, pattern.flags);
+      const matches = [...text.matchAll(regex)];
+      if (!matches.length) return;
+      const first = matches[0];
+      const idx = first.index ?? 0;
+      const section = findSectionAtIndex(text, idx);
+      const ctxStart = Math.max(0, idx - 18);
+      const ctxEnd = Math.min(text.length, idx + first[0].length + 20);
+      issues.push({
+        page,
+        section,
+        studentLabel,
+        type: "오타/띄어쓰기",
+        level,
+        msg: `'${find}' → '${replace}'`,
+        context: `…${text.slice(ctxStart, ctxEnd).trim()}…`,
+      });
+    });
+
+    // 인접 단어 반복 — 필수 수정(error)
+    const repeatWordMatches = [
+      ...text.matchAll(/(?:^|[\s|("‘“])([가-힣]{2,6})\s+\1(?=$|[\s|.,!?)"’”])/g),
+    ];
+    repeatWordMatches.forEach((m) => {
+      const word = m[1];
+      const idx = m.index ?? 0;
+      const section = findSectionAtIndex(text, idx);
+      const ctxStart = Math.max(0, idx - 15);
+      const ctxEnd = Math.min(text.length, idx + m[0].length + 15);
+      issues.push({
+        page,
+        section,
+        studentLabel,
+        type: "오타/띄어쓰기",
+        level: "error",
+        msg: `단어 중복 반복: '${word} ${word}'`,
+        context: `…${text.slice(ctxStart, ctxEnd).trim()}…`,
+      });
+    });
+
     const missingSpaceCommaMatches = [
       ...cellSource.matchAll(/([가-힣A-Za-z0-9]),([가-힣A-Za-z0-9])/g),
     ];
@@ -580,8 +653,6 @@ function inspectPages(pages) {
       });
     }
 
-    // 연속 공백(띄어쓰기 2번 이상) — 각각 분리 표시 + [공백 N칸] 강조
-    // 예외: 학년·반 사이 공백만 제외 ('줄넘기반  :' 등 콜론 앞 연속 공백도 탐지)
     const spaceCheckSource = cellSource.replace(/(\d+학년)[ \t]{2,}(\d+반)/g, "$1 $2");
     const doubleSpaceMatches = [
       ...spaceCheckSource.matchAll(/([^\s|]{1,12})([ \t]{2,})([^\s|]{1,12})/g),
@@ -726,7 +797,6 @@ function inspectPages(pages) {
     });
   });
 
-  // 스포츠클럽 기재 누락 — 필수 수정(error)
   const studentUnits = pages.filter((p) => p.text !== "__MISSING_CREATIVE_HEADER__");
   if (studentUnits.length > 0 && !hasSportsClubAnywhere) {
     const scope =

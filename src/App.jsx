@@ -106,10 +106,30 @@ const SAMPLE_PAGES = [
     studentLabel: "1번 홍길동",
     hasCreativeHeader: true,
     rawCellText:
-      "6학년  2반 | (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. 활동기간(2026.03.01-2026.08.20) 기재. 이상,이하,초과 뜻 이해. STEM 프로젝트 참여. （전각괄호） 테스트.",
-    text: "6학년  2반 | (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. 활동기간(2026.03.01-2026.08.20) 기재. 이상,이하,초과 뜻 이해. STEM 프로젝트 참여. （전각괄호） 테스트.",
+      "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 진로 탐색에서  미술 교사라는 꿈을 탐색함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. | [행발] 활동기간(2026.03.01-2026.08.20) 기재.",
+    text: "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 진로 탐색에서 미술 교사라는 꿈을 탐색함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. | [행발] 활동기간(2026.03.01-2026.08.20) 기재.",
   },
 ];
+
+function detectSectionTag(headerText = "", cellText = "") {
+  const h = `${headerText} ${cellText}`.replace(/\s+/g, " ");
+  if (/행동특성|종합의견|행발/.test(h)) return "행발";
+  if (/창의적\s*체험활동|자율·자치|동아리|진로활동|스포츠클럽|봉사활동|창체/.test(h)) {
+    return "창체";
+  }
+  if (/출결|수업\s*일수|출석\s*일수|결석|지각|조퇴|결과/.test(h)) return "출결";
+  if (/교과학습|국어:|수학:|사회:|과학:|도덕:|실과:|음악:|미술:|체육:|영어:|교발/.test(h)) {
+    return "교발";
+  }
+  return "기타";
+}
+
+function findSectionAtIndex(text, idx) {
+  const prefix = text.slice(0, Math.max(0, idx + 1));
+  const matches = [...prefix.matchAll(/\[(교발|창체|행발|출결|기타)\]/g)];
+  if (matches.length > 0) return matches[matches.length - 1][1];
+  return detectSectionTag("", prefix.slice(-120));
+}
 
 function normalizeCommaSpacing(text) {
   return text.replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ").trim();
@@ -159,6 +179,7 @@ async function extractSpreadsheetPages(file) {
     let noColIdx = -1;
     let nameColIdx = -1;
     let headerRowIdx = -1;
+    const colHeaders = [];
 
     headerSearchRows.forEach((row, idx) => {
       const cells = row.map((c) => String(c ?? "").replace(/\s+/g, " ").trim());
@@ -169,6 +190,9 @@ async function extractSpreadsheetPages(file) {
         if (nIdx !== -1) noColIdx = nIdx;
         if (mIdx !== -1) nameColIdx = mIdx;
       }
+      cells.forEach((h, cIdx) => {
+        if (h) colHeaders[cIdx] = `${colHeaders[cIdx] || ""} ${h}`.trim();
+      });
     });
 
     let currentLabel = "번호미상";
@@ -206,7 +230,14 @@ async function extractSpreadsheetPages(file) {
       const rawNo = noColIdx !== -1 ? cells[noColIdx] : cells[0];
       const rawName = nameColIdx !== -1 ? cells[nameColIdx] : "";
       const noMatch = String(rawNo || "").match(/^(\d{1,2})(?:번)?$/);
-      const line = cells.filter(Boolean).join(" | ");
+      const taggedCells = cells
+        .map((c, cIdx) => {
+          if (!c) return "";
+          const tag = detectSectionTag(colHeaders[cIdx] || "", c);
+          return `[${tag}] ${c}`;
+        })
+        .filter(Boolean);
+      const line = taggedCells.join(" | ");
 
       if (noMatch) {
         flush(rIdx + 1);
@@ -256,6 +287,7 @@ function inspectPages(pages) {
     if (rawText === "__MISSING_CREATIVE_HEADER__") {
       issues.push({
         page,
+        section: "창체",
         studentLabel: "전체",
         type: "창체",
         level: "warn",
@@ -277,6 +309,7 @@ function inspectPages(pages) {
       if (n !== RULES.attendanceDays) {
         issues.push({
           page,
+          section: "출결",
           studentLabel,
           type: "출결",
           level: "error",
@@ -298,8 +331,10 @@ function inspectPages(pages) {
           .map((p) => p.trim().replace(/\.+$/, ""))
           .filter(Boolean);
         const fixed = parts.map((p) => `${p}.`).join("-");
+        const section = findSectionAtIndex(text, m.index ?? 0);
         issues.push({
           page,
+          section,
           studentLabel,
           type: "기간표기",
           level: "error",
@@ -308,9 +343,11 @@ function inspectPages(pages) {
       });
     } else if (text.includes("~")) {
       const idx = text.indexOf("~");
+      const section = findSectionAtIndex(text, idx);
       const ctx = text.slice(Math.max(0, idx - 20), Math.min(text.length, idx + 25));
       issues.push({
         page,
+        section,
         studentLabel,
         type: "기간표기",
         level: "warn",
@@ -323,12 +360,13 @@ function inspectPages(pages) {
       ...text.matchAll(/\([^)]*\d{2,4}[./-]\d{1,2}[./-]\d{1,2}[^)]*\)/g),
     ];
     const badDateParens = dateParenMatches
-      .map((m) => m[0])
-      .filter((d) => !/^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(d));
+      .filter((m) => !/^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(m[0]));
     if (badDateParens.length > 0) {
-      const uniqueBad = [...new Set(badDateParens)].slice(0, 3).join(", ");
+      const uniqueBad = [...new Set(badDateParens.map((m) => m[0]))].slice(0, 3).join(", ");
+      const section = findSectionAtIndex(text, badDateParens[0].index ?? 0);
       issues.push({
         page,
+        section,
         studentLabel,
         type: "기간표기",
         level: "warn",
@@ -343,10 +381,13 @@ function inspectPages(pages) {
         (prev) => prev.length > find.length && prev.includes(find)
       );
       if (alreadyCovered) return;
-      if (text.includes(find)) {
+      const idx = text.indexOf(find);
+      if (idx !== -1) {
         matchedReplacementFinds.add(find);
+        const section = findSectionAtIndex(text, idx);
         issues.push({
           page,
+          section,
           studentLabel,
           type: "용어",
           level,
@@ -368,20 +409,26 @@ function inspectPages(pages) {
       ),
     ];
     if (engMatches.length > 0) {
+      const firstIdx = text.indexOf(engMatches[0]);
+      const section = findSectionAtIndex(text, firstIdx);
       issues.push({
         page,
+        section,
         studentLabel,
         type: "용어",
         level: "warn",
         msg: `영문 표기 확인: ${engMatches.slice(0, 5).join(", ")}`,
-        context: cellSource.slice(0, 140),
+        context: cellSource.slice(Math.max(0, firstIdx - 25), firstIdx + 115),
       });
     }
 
     RULES.typoRules.forEach(({ find, replace, level }) => {
-      if (text.includes(find)) {
+      const idx = text.indexOf(find);
+      if (idx !== -1) {
+        const section = findSectionAtIndex(text, idx);
         issues.push({
           page,
+          section,
           studentLabel,
           type: "오타/띄어쓰기",
           level,
@@ -395,15 +442,15 @@ function inspectPages(pages) {
     ];
     if (missingSpaceCommaMatches.length > 0) {
       const first = missingSpaceCommaMatches[0];
-      const examples = [
-        ...new Set(missingSpaceCommaMatches.map((m) => `${m[1]},${m[2]}`)),
-      ]
+      const section = findSectionAtIndex(cellSource, first.index ?? 0);
+      const examples = [...new Set(missingSpaceCommaMatches.map((m) => `${m[1]},${m[2]}`))]
         .slice(0, 3)
         .join(", ");
       const ctxStart = Math.max(0, first.index - 25);
       const ctxEnd = Math.min(cellSource.length, first.index + first[0].length + 25);
       issues.push({
         page,
+        section,
         studentLabel,
         type: "오타/띄어쓰기",
         level: "warn",
@@ -416,15 +463,15 @@ function inspectPages(pages) {
     const doubleSpaceMatches = [...spaceCheckSource.matchAll(/([^\s|]{1,12})[ \t]{2,}([^\s|]{1,12})/g)];
     if (doubleSpaceMatches.length > 0) {
       const first = doubleSpaceMatches[0];
-      const examples = [
-        ...new Set(doubleSpaceMatches.map((m) => `${m[1]}  ${m[2]}`)),
-      ]
+      const section = findSectionAtIndex(spaceCheckSource, first.index ?? 0);
+      const examples = [...new Set(doubleSpaceMatches.map((m) => `${m[1]}  ${m[2]}`))]
         .slice(0, 3)
         .join(", ");
       const ctxStart = Math.max(0, first.index - 30);
       const ctxEnd = Math.min(spaceCheckSource.length, first.index + first[0].length + 30);
       issues.push({
         page,
+        section,
         studentLabel,
         type: "오타/띄어쓰기",
         level: "warn",
@@ -436,27 +483,28 @@ function inspectPages(pages) {
     const spacePunctMatches = [...cellSource.matchAll(/([가-힣0-9])\s+([,.)])(?![|])/g)];
     if (spacePunctMatches.length > 0) {
       const firstMatch = spacePunctMatches[0];
-      const examples = [
-        ...new Set(spacePunctMatches.map((m) => `${m[1]} ${m[2]}`)),
-      ]
+      const section = findSectionAtIndex(cellSource, firstMatch.index ?? 0);
+      const examples = [...new Set(spacePunctMatches.map((m) => `${m[1]} ${m[2]}`))]
         .slice(0, 3)
         .join(", ");
       const ctxStart = Math.max(0, firstMatch.index - 35);
       const ctxEnd = Math.min(cellSource.length, firstMatch.index + firstMatch[0].length + 35);
-      const ctx = `…${cellSource.slice(ctxStart, ctxEnd).trim()}…`;
       issues.push({
         page,
+        section,
         studentLabel,
         type: "오타/띄어쓰기",
         level: "warn",
         msg: `문장부호 앞 불필요한 공백 (${examples})`,
-        context: ctx,
+        context: `…${cellSource.slice(ctxStart, ctxEnd).trim()}…`,
       });
     }
 
     if (/\.\.{2,}/.test(text)) {
+      const idx = text.indexOf("..");
       issues.push({
         page,
+        section: findSectionAtIndex(text, idx),
         studentLabel,
         type: "오타/띄어쓰기",
         level: "warn",
@@ -465,9 +513,11 @@ function inspectPages(pages) {
     }
 
     RULES.realPeople.forEach((person) => {
-      if (text.includes(person)) {
+      const idx = text.indexOf(person);
+      if (idx !== -1) {
         issues.push({
           page,
+          section: findSectionAtIndex(text, idx),
           studentLabel,
           type: "인물명",
           level: "error",
@@ -477,26 +527,29 @@ function inspectPages(pages) {
     });
 
     const cleaned = text.replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}/g, "");
-    const fullwidthMatches = cleaned.match(/[（）［］｛｝＇＂～．！＠＃＄％＾＆＊]/g);
-    if (fullwidthMatches) {
+    const fullwidthMatches = [...cleaned.matchAll(/[（）［］｛｝＇＂～．！＠＃＄％＾＆＊]/g)];
+    if (fullwidthMatches.length > 0) {
+      const firstIdx = fullwidthMatches[0].index ?? 0;
       issues.push({
         page,
+        section: findSectionAtIndex(cleaned, firstIdx),
         studentLabel,
         type: "특수문자",
         level: "error",
-        msg: `전각 기호 발견: ${[...new Set(fullwidthMatches)].join(" ")}`,
-        context: cellSource.slice(0, 140),
+        msg: `전각 기호 발견: ${[...new Set(fullwidthMatches.map((m) => m[0]))].join(" ")}`,
+        context: cellSource.slice(Math.max(0, firstIdx - 25), firstIdx + 115),
       });
     }
 
-    const specials = cleaned.match(/[°×÷±*=<>@#$%^&`]/g);
-    if (specials) {
+    const specials = [...cleaned.matchAll(/[°×÷±*=<>@#$%^&`]/g)];
+    if (specials.length > 0) {
       issues.push({
         page,
+        section: findSectionAtIndex(cleaned, specials[0].index ?? 0),
         studentLabel,
         type: "특수문자",
         level: "error",
-        msg: `특수문자: ${[...new Set(specials)].join(" ")}`,
+        msg: `특수문자: ${[...new Set(specials.map((m) => m[0]))].join(" ")}`,
       });
     }
 
@@ -512,6 +565,7 @@ function inspectPages(pages) {
       const context = dotTargetText.slice(start, end).trim();
       issues.push({
         page,
+        section: findSectionAtIndex(dotTargetText, m.index ?? 0),
         studentLabel,
         type: "기호",
         level: "error",
@@ -528,8 +582,10 @@ function inspectPages(pages) {
       const clauseMatches = [...sent.matchAll(CLAUSE_COMMA_REGEX)];
       if (clauseMatches.length >= 1) {
         const examples = [...new Set(clauseMatches.map((m) => `${m[1]},`))].join(" ");
+        const idx = text.indexOf(sent);
         issues.push({
           page,
+          section: findSectionAtIndex(text, idx),
           studentLabel,
           type: "문체",
           level: "warn",
@@ -546,6 +602,7 @@ function inspectPages(pages) {
       studentUnits.length === 1 ? String(studentUnits[0].page) : `1~${studentUnits.length}단위`;
     issues.unshift({
       page: scope,
+      section: "창체",
       studentLabel: "전체",
       type: "창체",
       level: "warn",
@@ -572,12 +629,13 @@ const TYPE_FILTERS = [
 function collapseStudentIssues(items) {
   const map = new Map();
   items.forEach((it) => {
-    const key = `${it.level}::${it.type}::${it.msg}`;
+    const key = `${it.level}::${it.type}::${it.section || "기타"}::${it.msg}`;
     if (!map.has(key)) {
       map.set(key, {
         key,
         level: it.level,
         type: it.type,
+        section: it.section || "기타",
         msg: it.msg,
         pages: [],
         contexts: [],
@@ -620,7 +678,7 @@ export default function App() {
       if (typeFilter !== "전체" && it.type !== typeFilter) return false;
       if (
         q &&
-        !`${it.studentLabel} ${it.page} ${it.type} ${it.msg} ${it.context || ""}`
+        !`${it.studentLabel} ${it.section || ""} ${it.page} ${it.type} ${it.msg} ${it.context || ""}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -664,7 +722,7 @@ export default function App() {
     const lines = [
       `[${group.studentLabel}] 필수 수정 ${group.errorCount} · 확인 권장 ${group.warnCount}`,
       ...group.rows.map(
-        (r) => `- [${r.type}] ${r.msg}${r.count > 1 ? ` (×${r.count})` : ""}`
+        (r) => `- [${r.section}/${r.type}] ${r.msg}${r.count > 1 ? ` (×${r.count})` : ""}`
       ),
     ];
     try {
@@ -697,9 +755,10 @@ export default function App() {
 
   const downloadCsv = (sourceIssues, suffix) => {
     const rows = [
-      ["번호/이름", "시트/행", "구분", "심각도", "내용", "문맥"],
+      ["번호/이름", "영역", "시트/행", "구분", "심각도", "내용", "문맥"],
       ...sourceIssues.map((i) => [
         i.studentLabel,
+        i.section || "기타",
         i.page,
         i.type,
         i.level,
@@ -829,7 +888,7 @@ export default function App() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="번호·이름, 오타·띄어쓰기, 가운뎃점 검색..."
+                placeholder="번호·이름, 교발·창체·행발, 오타 검색..."
                 className="w-full bg-transparent text-sm outline-none"
               />
             </div>
@@ -1003,6 +1062,9 @@ export default function App() {
                                     isError ? "text-rose-500" : "text-amber-500"
                                   }`}
                                 />
+                                <span className="rounded-md bg-slate-800 px-2 py-0.5 text-xs font-semibold text-white">
+                                  {row.section}
+                                </span>
                                 <span
                                   className={`rounded-md px-2 py-0.5 text-xs font-semibold ${
                                     isError

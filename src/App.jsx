@@ -108,9 +108,15 @@ async function extractPdfPages(file) {
 
 function inspectPages(pages) {
   const issues = [];
+  let hasSportsClubAnywhere = false;
+
   pages.forEach(({ page, text: rawText }) => {
     if (!rawText) return;
     const text = normalizeCommaSpacing(stripWatermark(rawText));
+
+    if (text.includes("스포츠클럽")) {
+      hasSportsClubAnywhere = true;
+    }
 
     const dayMatches = [...text.matchAll(/(?:출석|수업)\s*일수[^\d]{0,10}(\d{2,3})\s*일/g)];
     dayMatches.forEach((m) => {
@@ -125,7 +131,7 @@ function inspectPages(pages) {
       }
     });
 
-    ["자율", "동아리", "스포츠클럽"].forEach((area) => {
+    ["자율", "동아리"].forEach((area) => {
       if (!text.includes(area)) {
         issues.push({
           page,
@@ -210,6 +216,17 @@ function inspectPages(pages) {
       }
     });
   });
+
+  if (pages.length > 0 && !hasSportsClubAnywhere) {
+    const lastPage = pages[pages.length - 1].page;
+    issues.unshift({
+      page: `1~${lastPage}`,
+      type: "창체",
+      level: "warn",
+      msg: "스포츠클럽 없음",
+    });
+  }
+
   return issues;
 }
 

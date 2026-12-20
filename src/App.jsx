@@ -1,6 +1,15 @@
 import React, { useMemo, useState } from "react";
 import * as XLSX from "xlsx";
-import { Upload, Download, AlertTriangle, CheckCircle2, Search, RotateCcw } from "lucide-react";
+import {
+  Upload,
+  Download,
+  AlertTriangle,
+  CheckCircle2,
+  Search,
+  RotateCcw,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
 
 const RULES = {
   attendanceDays: 191,
@@ -57,7 +66,7 @@ const LIST_ONLY_PHRASES = new Set([
 
 const SAMPLE_PAGES = [
   {
-    page: 1,
+    page: "1(샘플)",
     text: "2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 이상, 이하, 초과, 미만의 뜻을 설명함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
   },
 ];
@@ -102,7 +111,7 @@ async function extractPdfPages(file) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
     const raw = content.items.map((it) => it.str).join(" ");
-    pages.push({ page: i, text: normalizeCommaSpacing(stripWatermark(raw)) });
+    pages.push({ page: `${i}쪽`, text: normalizeCommaSpacing(stripWatermark(raw)) });
   }
   return pages;
 }
@@ -122,7 +131,7 @@ async function extractSpreadsheetPages(file) {
       text: normalizeCommaSpacing(stripWatermark(text)),
     });
   });
-  return pages.length ? pages : [{ page: 1, text: "" }];
+  return pages.length ? pages : [{ page: "1(Sheet1)", text: "" }];
 }
 
 function inspectPages(pages) {
@@ -180,7 +189,7 @@ function inspectPages(pages) {
           page,
           type: "기간표기",
           level: "error",
-          msg: `물결표(~) 사용 금지: '${m[0].trim()}' → '(${fixed})' 형식으로 수정`,
+          msg: `'${m[0].trim()}' → '(${fixed})'`,
         });
       });
     } else if (text.includes("~")) {
@@ -188,7 +197,7 @@ function inspectPages(pages) {
         page,
         type: "기간표기",
         level: "error",
-        msg: "물결표(~) 발견 — 기간은 (2026.03.01-2026.08.20) 형식으로 수정",
+        msg: "물결표(~) 발견 → (2026.03.01-2026.08.20) 형식 권장",
       });
     }
 
@@ -209,7 +218,7 @@ function inspectPages(pages) {
           page,
           type: "인물명",
           level: "error",
-          msg: `실존 인물명 확인 필요: '${person}'`,
+          msg: `실존 인물명: '${person}'`,
         });
       }
     });
@@ -221,7 +230,7 @@ function inspectPages(pages) {
         page,
         type: "특수문자",
         level: "error",
-        msg: `특수문자 발견: ${[...new Set(specials)].join(" ")}`,
+        msg: `특수문자: ${[...new Set(specials)].join(" ")}`,
       });
     }
 
@@ -231,7 +240,7 @@ function inspectPages(pages) {
         page,
         type: "기호",
         level: "warn",
-        msg: `가운뎃점 계열 ${dotMatches.length}회 사용 — 지침 기준 확인 필요`,
+        msg: `가운뎃점 계열 ${dotMatches.length}회`,
       });
     }
 
@@ -252,40 +261,76 @@ function inspectPages(pages) {
           page,
           type: "문체",
           level: "warn",
-          msg: `절 연결 쉼표 과다(${patterns}, 총 ${totalCommas}개): "${sent.slice(0, 45)}..."`,
+          msg: `절 연결 쉼표(${patterns}, ${totalCommas}개) · ${sent.slice(0, 42)}…`,
         });
       }
     });
   });
 
   if (pages.length > 0 && !hasSportsClubAnywhere) {
+    const scope = pages.length === 1 ? String(pages[0].page) : `1~${pages.length}단위`;
     issues.unshift({
-      page: `1~${pages.length}`,
+      page: scope,
       type: "창체",
       level: "warn",
-      msg: "스포츠클럽 없음",
+      msg: "스포츠클럽 기재 없음",
     });
   }
 
   return issues;
 }
 
+const TYPE_FILTERS = ["전체", "기간표기", "용어", "인물명", "특수문자", "기호", "문체", "창체", "출결"];
+
 export default function App() {
   const [fileName, setFileName] = useState("샘플 데이터");
   const [pages, setPages] = useState(SAMPLE_PAGES);
   const [query, setQuery] = useState("");
+  const [levelFilter, setLevelFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("전체");
+  const [groupSimilar, setGroupSimilar] = useState(true);
+  const [expandedKeys, setExpandedKeys] = useState({});
   const [loading, setLoading] = useState(false);
 
   const issues = useMemo(() => inspectPages(pages), [pages]);
-  const filtered = useMemo(
-    () =>
-      issues.filter(
-        (it) =>
-          !query.trim() ||
-          `${it.page} ${it.type} ${it.msg}`.toLowerCase().includes(query.toLowerCase())
-      ),
-    [issues, query]
-  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return issues.filter((it) => {
+      if (levelFilter !== "all" && it.level !== levelFilter) return false;
+      if (typeFilter !== "전체" && it.type !== typeFilter) return false;
+      if (q && !`${it.page} ${it.type} ${it.msg}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [issues, levelFilter, typeFilter, query]);
+
+  const displayRows = useMemo(() => {
+    if (!groupSimilar) {
+      return filtered.map((it, idx) => ({
+        key: `single-${idx}`,
+        level: it.level,
+        type: it.type,
+        msg: it.msg,
+        pages: [it.page],
+        count: 1,
+      }));
+    }
+    const map = new Map();
+    filtered.forEach((it) => {
+      const key = `${it.level}::${it.type}::${it.msg}`;
+      if (!map.has(key)) {
+        map.set(key, { key, level: it.level, type: it.type, msg: it.msg, pages: [], count: 0 });
+      }
+      const entry = map.get(key);
+      entry.pages.push(it.page);
+      entry.count += 1;
+    });
+    return [...map.values()];
+  }, [filtered, groupSimilar]);
+
+  const toggleExpand = (key) => {
+    setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const onFile = async (e) => {
     const file = e.target.files?.[0];
@@ -298,6 +343,9 @@ export default function App() {
         : await extractSpreadsheetPages(file);
       setFileName(file.name);
       setPages(extracted);
+      setLevelFilter("all");
+      setTypeFilter("전체");
+      setExpandedKeys({});
     } finally {
       setLoading(false);
     }
@@ -305,14 +353,12 @@ export default function App() {
 
   const downloadCsv = () => {
     const rows = [
-      ["페이지/시트", "구분", "심각도", "내용"],
+      ["단위/쪽수", "구분", "심각도", "내용"],
       ...issues.map((i) => [i.page, i.type, i.level, i.msg]),
     ];
     const csv =
       "\uFEFF" +
-      rows
-        .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
-        .join("\n");
+      rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -322,18 +368,21 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const errorCount = issues.filter((i) => i.level === "error").length;
+  const warnCount = issues.filter((i) => i.level === "warn").length;
+
   return (
-    <div className="min-h-screen bg-slate-50 p-6 text-slate-900">
-      <div className="mx-auto max-w-4xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-5 shadow-sm">
+    <div className="min-h-screen bg-slate-100/80 px-4 py-6 text-slate-900">
+      <div className="mx-auto max-w-5xl space-y-4">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
           <div>
-            <h1 className="text-xl font-bold">서울아주초 생기부 종합일람표 점검기</h1>
-            <p className="text-sm text-slate-500">
-              브라우저에서만 파일을 읽습니다 · 현재: {fileName} ({pages.length}단위)
+            <h1 className="text-lg font-bold tracking-tight">서울아주초 생기부 종합일람표 점검기</h1>
+            <p className="text-xs text-slate-500">
+              로컬 브라우저 처리 · <span className="font-medium text-slate-700">{fileName}</span> ({pages.length}단위 · 표시 {displayRows.length}항목)
             </p>
           </div>
-          <div className="flex gap-2">
-            <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+          <div className="flex flex-wrap gap-2">
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700">
               <Upload className="h-4 w-4" />
               {loading ? "분석 중..." : "PDF/엑셀 업로드"}
               <input
@@ -347,14 +396,16 @@ export default function App() {
               onClick={() => {
                 setFileName("샘플 데이터");
                 setPages(SAMPLE_PAGES);
+                setLevelFilter("all");
+                setTypeFilter("전체");
               }}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm hover:bg-slate-50"
+              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"
             >
               <RotateCcw className="h-4 w-4" /> 샘플
             </button>
             <button
               onClick={downloadCsv}
-              className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm hover:bg-slate-50"
+              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"
             >
               <Download className="h-4 w-4" /> CSV
             </button>
@@ -362,60 +413,139 @@ export default function App() {
         </header>
 
         <div className="grid grid-cols-3 gap-3">
-          <div className="rounded-xl bg-white p-4 shadow-sm">
-            <div className="text-xs text-slate-500">전체 지적</div>
+          <button
+            onClick={() => setLevelFilter("all")}
+            className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+              levelFilter === "all" ? "border-slate-900 ring-1 ring-slate-900" : "border-slate-200"
+            }`}
+          >
+            <div className="text-xs font-medium text-slate-500">전체 지적</div>
             <div className="mt-1 text-2xl font-bold">{issues.length}건</div>
-          </div>
-          <div className="rounded-xl bg-white p-4 shadow-sm">
-            <div className="text-xs text-red-600">필수 수정(오류)</div>
-            <div className="mt-1 text-2xl font-bold text-red-600">
-              {issues.filter((i) => i.level === "error").length}건
-            </div>
-          </div>
-          <div className="rounded-xl bg-white p-4 shadow-sm">
-            <div className="text-xs text-amber-600">확인 권장(경고)</div>
-            <div className="mt-1 text-2xl font-bold text-amber-600">
-              {issues.filter((i) => i.level === "warn").length}건
-            </div>
-          </div>
+          </button>
+          <button
+            onClick={() => setLevelFilter((v) => (v === "error" ? "all" : "error"))}
+            className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+              levelFilter === "error" ? "border-red-600 ring-1 ring-red-600" : "border-slate-200"
+            }`}
+          >
+            <div className="text-xs font-medium text-red-600">필수 수정(오류)</div>
+            <div className="mt-1 text-2xl font-bold text-red-600">{errorCount}건</div>
+          </button>
+          <button
+            onClick={() => setLevelFilter((v) => (v === "warn" ? "all" : "warn"))}
+            className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+              levelFilter === "warn" ? "border-amber-500 ring-1 ring-amber-500" : "border-slate-200"
+            }`}
+          >
+            <div className="text-xs font-medium text-amber-600">확인 권장(경고)</div>
+            <div className="mt-1 text-2xl font-bold text-amber-600">{warnCount}건</div>
+          </button>
         </div>
 
-        <div className="rounded-2xl bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center gap-2 rounded-xl border px-3 py-2">
-            <Search className="h-4 w-4 text-slate-400" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="시트/쪽수, 창체, 인물명, 행사명 검색..."
-              className="w-full text-sm outline-none"
-            />
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5">
+              <Search className="h-4 w-4 text-slate-400" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="시트/쪽수, 용어, 인물명 검색..."
+                className="w-full bg-transparent text-sm outline-none"
+              />
+            </div>
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+              <input
+                type="checkbox"
+                checked={groupSimilar}
+                onChange={(e) => setGroupSimilar(e.target.checked)}
+                className="rounded"
+              />
+              동일 항목 묶기
+            </label>
           </div>
 
-          {filtered.length === 0 ? (
-            <div className="flex items-center gap-2 py-8 text-sm text-emerald-700">
-              <CheckCircle2 className="h-5 w-5" /> 지적 사항이 없습니다.
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {TYPE_FILTERS.map((t) => {
+              const active = typeFilter === t;
+              return (
+                <button
+                  key={t}
+                  onClick={() => setTypeFilter(t)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    active
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {t}
+                </button>
+              );
+            })}
+          </div>
+
+          {displayRows.length === 0 ? (
+            <div className="flex items-center gap-2 py-10 text-sm text-emerald-700">
+              <CheckCircle2 className="h-5 w-5" /> 조건에 맞는 지적 사항이 없습니다.
             </div>
           ) : (
-            <ul className="divide-y">
-              {filtered.map((it, idx) => (
-                <li key={idx} className="flex items-start gap-3 py-3 text-sm">
-                  <AlertTriangle
-                    className={`mt-0.5 h-4 w-4 shrink-0 ${
-                      it.level === "error" ? "text-red-500" : "text-amber-500"
+            <ul className="space-y-2">
+              {displayRows.map((row) => {
+                const isError = row.level === "error";
+                const canExpand = row.count > 1;
+                const open = !!expandedKeys[row.key];
+                const uniquePages = [...new Set(row.pages)];
+                return (
+                  <li
+                    key={row.key}
+                    className={`rounded-xl border-l-4 px-3.5 py-2.5 text-sm ${
+                      isError
+                        ? "border-l-red-500 bg-red-50/40 border border-red-100"
+                        : "border-l-amber-500 bg-amber-50/40 border border-amber-100"
                     }`}
-                  />
-                  <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold">
-                    {it.page}
-                  </span>
-                  <span className="rounded bg-blue-50 px-2 py-0.5 text-blue-700">
-                    {it.type}
-                  </span>
-                  <span className="text-slate-800">{it.msg}</span>
-                </li>
-              ))}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canExpand ? (
+                        <button
+                          onClick={() => toggleExpand(row.key)}
+                          className="flex items-center gap-0.5 rounded bg-white/80 px-1.5 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-white"
+                        >
+                          {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          ×{row.count}
+                        </button>
+                      ) : (
+                        <AlertTriangle
+                          className={`h-4 w-4 shrink-0 ${
+                            isError ? "text-red-500" : "text-amber-500"
+                          }`}
+                        />
+                      )}
+                      <span className="rounded bg-white px-2 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
+                        {uniquePages.length === 1 ? uniquePages[0] : `${uniquePages.length}곳`}
+                      </span>
+                      <span
+                        className={`rounded px-2 py-0.5 text-xs font-semibold ${
+                          isError ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
+                        }`}
+                      >
+                        {row.type}
+                      </span>
+                      <span className="font-medium text-slate-900">{row.msg}</span>
+                    </div>
+                    {canExpand && open && (
+                      <div className="mt-2 flex flex-wrap gap-1.5 pl-6 text-xs text-slate-600">
+                        {row.pages.map((p, i) => (
+                          <span key={i} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
+                            {p}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

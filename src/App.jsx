@@ -18,7 +18,6 @@ import {
 const RULES = {
   attendanceDays: 191,
   allowedDotPhrases: ["자율·자치/동아리/진로활동", "자율·자치"],
-  allowedCenters: ["발명교육센터", "영재교육원"],
   replacements: [
     { find: "아주한마음운동회", replace: "가을운동회", level: "error" },
     { find: "아주 한마음 운동회", replace: "가을운동회", level: "error" },
@@ -87,7 +86,8 @@ const SAMPLE_PAGES = [
   {
     page: "1(샘플)·2행",
     studentLabel: "1번 홍길동",
-    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 자율·자치/동아리/진로활동. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
+    hasCreativeHeader: true,
+    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
   },
 ];
 
@@ -129,9 +129,27 @@ async function extractSpreadsheetPages(file) {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: "" });
     if (!rows.length) return;
 
-    const headerRow = rows[0].map((c) => String(c ?? "").trim());
-    const noColIdx = headerRow.findIndex((h) => /^(번호|연번|no\.?)$/i.test(h));
-    const nameColIdx = headerRow.findIndex((h) => /^(성명|이름)$/.test(h));
+    const sheetFlat = rows
+      .map((r) => r.map((c) => String(c ?? "").trim()).join(" "))
+      .join(" ");
+    const hasCreativeHeader =
+      /창의적\s*체험활동|자율·자치\/동아리\/진로활동/.test(sheetFlat);
+
+    const headerSearchRows = rows.slice(0, 12);
+    let noColIdx = -1;
+    let nameColIdx = -1;
+    let headerRowIdx = -1;
+
+    headerSearchRows.forEach((row, idx) => {
+      const cells = row.map((c) => String(c ?? "").replace(/\s+/g, " ").trim());
+      const nIdx = cells.findIndex((h) => /^(번호|연번|no\.?)$/i.test(h));
+      const mIdx = cells.findIndex((h) => /^(항목\s*)?(성명|이름)$/.test(h));
+      if (nIdx !== -1 || mIdx !== -1) {
+        headerRowIdx = idx;
+        if (nIdx !== -1) noColIdx = nIdx;
+        if (mIdx !== -1) nameColIdx = mIdx;
+      }
+    });
 
     let currentLabel = "번호미상";
     let currentRows = [];
@@ -142,14 +160,26 @@ async function extractSpreadsheetPages(file) {
       units.push({
         page: `${sheetIdx + 1}(${sheetName})·${rowNum}행`,
         studentLabel: currentLabel,
+        hasCreativeHeader,
         text,
       });
     };
 
     rows.forEach((row, rIdx) => {
-      if (rIdx === 0 && (noColIdx !== -1 || nameColIdx !== -1)) return;
+      if (rIdx <= headerRowIdx) return;
       const cells = row.map((c) => String(c ?? "").trim());
       if (!cells.some(Boolean)) return;
+
+      // 표 부제행(자율·자치/동아리/진로활동, 봉사활동 실적 등)은 학생 데이터로 취급하지 않음
+      if (
+        cells.some((c) =>
+          /^(자율·자치\/동아리\/진로활동|봉사활동\s*실적|수업\s*일수|결석\s*일수|지각|조퇴|결과|특기사항)$/.test(
+            c.replace(/\s+/g, " ").trim()
+          )
+        )
+      ) {
+        return;
+      }
 
       const rawNo = noColIdx !== -1 ? cells[noColIdx] : cells[0];
       const rawName = nameColIdx !== -1 ? cells[nameColIdx] : "";
@@ -161,7 +191,7 @@ async function extractSpreadsheetPages(file) {
         const noStr = `${Number(noMatch[1])}번`;
         currentLabel = rawName ? `${noStr} ${rawName}` : noStr;
         currentRows = [line];
-      } else {
+      } else if (currentRows.length > 0) {
         if (rawName && currentLabel && !currentLabel.includes(" ")) {
           currentLabel = `${currentLabel} ${rawName}`;
         }
@@ -169,9 +199,20 @@ async function extractSpreadsheetPages(file) {
       }
     });
     flush(rows.length);
+
+    if (!hasCreativeHeader && units.some((u) => u.page.startsWith(`${sheetIdx + 1}(${sheetName})`))) {
+      units.push({
+        page: `${sheetIdx + 1}(${sheetName})`,
+        studentLabel: "전체",
+        hasCreativeHeader: false,
+        text: "__MISSING_CREATIVE_HEADER__",
+      });
+    }
   });
 
-  return units.length ? units : [{ page: "1(Sheet1)", studentLabel: "번호미상", text: "" }];
+  return units.length
+    ? units
+    : [{ page: "1(Sheet1)", studentLabel: "번호미상", hasCreativeHeader: true, text: "" }];
 }
 
 function inspectPages(pages) {
@@ -180,6 +221,18 @@ function inspectPages(pages) {
 
   pages.forEach(({ page, studentLabel = "번호미상", text: rawText }) => {
     if (!rawText) return;
+
+    if (rawText === "__MISSING_CREATIVE_HEADER__") {
+      issues.push({
+        page,
+        studentLabel: "전체",
+        type: "창체",
+        level: "warn",
+        msg: "창의적 체험활동 헤더 미확인",
+      });
+      return;
+    }
+
     const text = normalizeCommaSpacing(stripWatermark(rawText));
 
     if (text.includes("스포츠클럽")) {
@@ -199,18 +252,6 @@ function inspectPages(pages) {
             n < 0 || n === 0
               ? `비정상 출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`
               : `출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`,
-        });
-      }
-    });
-
-    ["자율", "동아리"].forEach((area) => {
-      if (!text.includes(area)) {
-        issues.push({
-          page,
-          studentLabel,
-          type: "창체",
-          level: "warn",
-          msg: `창체 '${area}' 항목 미확인`,
         });
       }
     });
@@ -361,8 +402,10 @@ function inspectPages(pages) {
     });
   });
 
-  if (pages.length > 0 && !hasSportsClubAnywhere) {
-    const scope = pages.length === 1 ? String(pages[0].page) : `1~${pages.length}단위`;
+  const studentUnits = pages.filter((p) => p.text !== "__MISSING_CREATIVE_HEADER__");
+  if (studentUnits.length > 0 && !hasSportsClubAnywhere) {
+    const scope =
+      studentUnits.length === 1 ? String(studentUnits[0].page) : `1~${studentUnits.length}단위`;
     issues.unshift({
       page: scope,
       studentLabel: "전체",

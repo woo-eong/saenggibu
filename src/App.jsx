@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Upload, FileText, Download, AlertTriangle, CheckCircle2, Search, RotateCcw } from "lucide-react";
+import { Upload, Download, AlertTriangle, CheckCircle2, Search, RotateCcw } from "lucide-react";
 
 const RULES = {
   attendanceDays: 191,
@@ -50,7 +50,11 @@ async function extractPdfPages(file) {
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const text = content.items.map((it) => it.str).join(" ").replace(/\s+/g, " ").trim();
+    const text = content.items
+      .map((it) => it.str)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
     pages.push({ page: i, text });
   }
   return pages;
@@ -61,39 +65,70 @@ function inspectPages(pages) {
   pages.forEach(({ page, text }) => {
     if (!text) return;
 
-    // 출석일수 191일 체크 (출석일수/수업일수 언급 시)
     const dayMatches = [...text.matchAll(/(?:출석|수업)\s*일수[^\d]{0,10}(\d{2,3})\s*일/g)];
     dayMatches.forEach((m) => {
       const n = Number(m[1]);
       if (n !== RULES.attendanceDays) {
-        issues.push({ page, type: "출결", level: "error", msg: `출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)` }); } });  // 창체 3영역 존재 여부 ["자율", "동아리", "스포츠클럽"].forEach((area) => { if (!text.includes(area)) { issues.push({ page, type: "창체", level: "warn", msg: `창체 '${area}' 항목 미확인` });
+        issues.push({
+          page,
+          type: "출결",
+          level: "error",
+          msg: `출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`,
+        });
       }
     });
 
-    // 스포츠클럽 발달상황/설명 붙었는지 단순 체크
+    ["자율", "동아리", "스포츠클럽"].forEach((area) => {
+      if (!text.includes(area)) {
+        issues.push({
+          page,
+          type: "창체",
+          level: "warn",
+          msg: `창체 '${area}' 항목 미확인`,
+        });
+      }
+    });
+
     if (text.includes("스포츠클럽") && /(참여함|활동함|노력함|우수|태도)/.test(text)) {
-      issues.push({ page, type: "창체", level: "warn", msg: "스포츠클럽에 클럽명 외 서술 내용 포함 가능성" });
+      issues.push({
+        page,
+        type: "창체",
+        level: "warn",
+        msg: "스포츠클럽에 클럽명 외 서술 내용 포함 가능성",
+      });
     }
 
-    // 금지/순화 용어
     RULES.replacements.forEach(({ find, replace, level }) => {
       if (text.includes(find)) {
-        issues.push({ page, type: "용어", level, msg: `'${find}' → '${replace}'` });
+        issues.push({
+          page,
+          type: "용어",
+          level,
+          msg: `'${find}' → '${replace}'`,
+        });
       }
     });
 
-    // 특수문자 (날짜 하이픈/점 제외)
     const cleaned = text.replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}/g, "");
     const specials = cleaned.match(/[×÷±*/=<>@#$%^&*~`]/g);
     if (specials) {
-      issues.push({ page, type: "특수문자", level: "error", msg: `특수문자 발견: ${[...new Set(specials)].join(" ")}` });
+      issues.push({
+        page,
+        type: "특수문자",
+        level: "error",
+        msg: `특수문자 발견: ${[...new Set(specials)].join(" ")}`,
+      });
     }
 
-    // AI 쉼표 과다 (문장 내 쉼표 3개 이상)
     text.split(/[.!?]/).forEach((sent) => {
       const commas = (sent.match(/,/g) || []).length;
       if (commas >= 3) {
-        issues.push({ page, type: "문체", level: "warn", msg: `쉼표 ${commas}개 과다: "${sent.trim().slice(0, 40)}..."` });
+        issues.push({
+          page,
+          type: "문체",
+          level: "warn",
+          msg: `쉼표 ${commas}개 과다: "${sent.trim().slice(0, 40)}..."`,
+        });
       }
     });
   });
@@ -131,6 +166,114 @@ export default function App() {
   };
 
   const downloadCsv = () => {
-    const rows = [["페이지", "구분", "심각도", "내용"], ...issues.map((i) => [i.page, i.type, i.level, i.msg])];
-    const csv = "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const
+    const rows = [
+      ["페이지", "구분", "심각도", "내용"],
+      ...issues.map((i) => [i.page, i.type, i.level, i.msg]),
+    ];
+    const csv =
+      "\uFEFF" +
+      rows
+        .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
+        .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${fileName.replace(/\.pdf$/i, "")}_점검결과.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 p-6 text-slate-900">
+      <div className="mx-auto max-w-4xl space-y-5">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-5 shadow-sm">
+          <div>
+            <h1 className="text-xl font-bold">서울아주초 생기부 종합일람표 점검기</h1>
+            <p className="text-sm text-slate-500">
+              브라우저에서만 PDF를 읽습니다 · 현재: {fileName} ({pages.length}쪽)
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+              <Upload className="h-4 w-4" />
+              {loading ? "분석 중..." : "PDF 업로드"}
+              <input type="file" accept="application/pdf" onChange={onFile} className="hidden" />
+            </label>
+            <button
+              onClick={() => {
+                setFileName("샘플 데이터");
+                setPages(SAMPLE_PAGES);
+              }}
+              className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm hover:bg-slate-50"
+            >
+              <RotateCcw className="h-4 w-4" /> 샘플
+            </button>
+            <button
+              onClick={downloadCsv}
+              className="flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4" /> CSV
+            </button>
+          </div>
+        </header>
+
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-xl bg-white p-4 shadow-sm">
+            <div className="text-xs text-slate-500">전체 지적</div>
+            <div className="mt-1 text-2xl font-bold">{issues.length}건</div>
+          </div>
+          <div className="rounded-xl bg-white p-4 shadow-sm">
+            <div className="text-xs text-red-600">필수 수정(오류)</div>
+            <div className="mt-1 text-2xl font-bold text-red-600">
+              {issues.filter((i) => i.level === "error").length}건
+            </div>
+          </div>
+          <div className="rounded-xl bg-white p-4 shadow-sm">
+            <div className="text-xs text-amber-600">확인 권장(경고)</div>
+            <div className="mt-1 text-2xl font-bold text-amber-600">
+              {issues.filter((i) => i.level === "warn").length}건
+            </div>
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white p-5 shadow-sm">
+          <div className="mb-4 flex items-center gap-2 rounded-xl border px-3 py-2">
+            <Search className="h-4 w-4 text-slate-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="쪽수, 창체, 쉼표, 행사명 검색..."
+              className="w-full text-sm outline-none"
+            />
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-emerald-700">
+              <CheckCircle2 className="h-5 w-5" /> 지적 사항이 없습니다.
+            </div>
+          ) : (
+            <ul className="divide-y">
+              {filtered.map((it, idx) => (
+                <li key={idx} className="flex items-start gap-3 py-3 text-sm">
+                  <AlertTriangle
+                    className={`mt-0.5 h-4 w-4 shrink-0 ${
+                      it.level === "error" ? "text-red-500" : "text-amber-500"
+                    }`}
+                  />
+                  <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold">
+                    {it.page}쪽
+                  </span>
+                  <span className="rounded bg-blue-50 px-2 py-0.5 text-blue-700">
+                    {it.type}
+                  </span>
+                  <span className="text-slate-800">{it.msg}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

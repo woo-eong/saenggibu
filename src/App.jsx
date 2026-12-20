@@ -22,7 +22,6 @@ const RULES = {
   replacements: [
     { find: "아주한마음운동회", replace: "가을 운동회", level: "error" },
     { find: "아주 한마음 운동회", replace: "가을 운동회", level: "error" },
-    { find: "한마음운동회", replace: "가을 운동회", level: "error" },
     { find: "책마루 전시회", replace: "책 축제 또는 책 행사", level: "error" },
     { find: "커리어넷", replace: "진로 정보 사이트", level: "error" },
     { find: "롯데월드", replace: "기관/업체명 삭제 또는 순화", level: "error" },
@@ -324,20 +323,24 @@ function inspectPages(pages) {
       }
     });
 
-    const spacePunctMatches = [...cellSource.matchAll(/([^\s|]{1,12})\s+([,.)])/g)];
+    const spacePunctMatches = [...cellSource.matchAll(/([가-힣0-9])\s+([,.)])(?![|])/g)];
     if (spacePunctMatches.length > 0) {
+      const firstMatch = spacePunctMatches[0];
       const examples = [
         ...new Set(spacePunctMatches.map((m) => `${m[1]} ${m[2]}`)),
       ]
         .slice(0, 3)
         .join(", ");
+      const ctxStart = Math.max(0, firstMatch.index - 35);
+      const ctxEnd = Math.min(cellSource.length, firstMatch.index + firstMatch[0].length + 35);
+      const ctx = `…${cellSource.slice(ctxStart, ctxEnd).trim()}…`;
       issues.push({
         page,
         studentLabel,
         type: "오타/띄어쓰기",
         level: "warn",
         msg: `문장부호 앞 불필요한 공백 (${examples})`,
-        context: cellSource.slice(0, 140),
+        context: ctx,
       });
     }
 

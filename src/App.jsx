@@ -383,18 +383,22 @@ function inspectPages(pages) {
         });
       });
     } else if (text.includes("~")) {
-      const idx = text.indexOf("~");
-      const section = findSectionAtIndex(text, idx);
-      const ctx = text.slice(Math.max(0, idx - 20), Math.min(text.length, idx + 25));
-      issues.push({
-        page,
-        section,
-        studentLabel,
-        type: "기간표기",
-        level: "warn",
-        msg: "물결표(~) 발견 → 기간 표기면 ~를 -로 수정 ((2026.03.01.-2026.08.20.) 형식)",
-        context: `…${ctx}…`,
-      });
+      // 따옴표 안의 예시 표현('~할 것 같다', "~하지 않을 것 같다" 등)은 제외
+      const tildeCheckText = text.replace(/['"‘“]\s*~[^'"’”]{0,20}['"’”]/g, "");
+      if (tildeCheckText.includes("~")) {
+        const idx = text.indexOf("~");
+        const section = findSectionAtIndex(text, idx);
+        const ctx = text.slice(Math.max(0, idx - 20), Math.min(text.length, idx + 25));
+        issues.push({
+          page,
+          section,
+          studentLabel,
+          type: "기간표기",
+          level: "warn",
+          msg: "물결표(~) 발견 → 기간 표기면 ~를 -로 수정 ((2026.03.01.-2026.08.20.) 형식)",
+          context: `…${ctx}…`,
+        });
+      }
     }
 
     const dateParenMatches = [

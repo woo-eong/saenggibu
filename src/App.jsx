@@ -44,7 +44,6 @@ const RULES = {
   ],
 };
 
-// 문장/절을 잇는 연결어미 + 쉼표 (1개만 있어도 경고)
 const CLAUSE_COMMA_REGEX =
   /([가-힣]+(?:하고|하며|하면서|고|며|지만|으나|되|하여|해서|로서|으로써|통해|따라|위해|므로|등으로))\s*,/g;
 
@@ -67,6 +66,7 @@ const LIST_ONLY_PHRASES = new Set([
 const SAMPLE_PAGES = [
   {
     page: "1(샘플)",
+    studentNo: "1번",
     text: "이상, 이하, 초과, 미만의 뜻을 설명함. 친구를 돕고, 발표에 참여함. 자율·자치/동아리/진로활동. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 선율·리듬·화음 등 음악적 요소를 익히고 선동열·이승엽 선수를 조사함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
   },
 ];
@@ -100,6 +100,11 @@ function isSimpleListSentence(sentence) {
   return parts.every((p) => LIST_ONLY_PHRASES.has(p) || p.length <= 4);
 }
 
+function extractStudentNoFromText(text) {
+  const m = text.match(/(?:^|\s|\|)(\d{1,2})\s*(?:번|[가-힣]{2,4})(?=\s|\|)/);
+  return m ? `${Number(m[1])}번` : "번호미상";
+}
+
 async function extractPdfPages(file) {
   if (!window.pdfjsLib) {
     await new Promise((resolve, reject) => {
@@ -115,11 +120,15 @@ async function extractPdfPages(file) {
   const buf = await file.arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
   const pages = [];
+  let lastNo = "번호미상";
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
     const raw = content.items.map((it) => it.str).join(" ");
-    pages.push({ page: `${i}쪽`, text: normalizeCommaSpacing(stripWatermark(raw)) });
+    const cleaned = normalizeCommaSpacing(stripWatermark(raw));
+    const found = extractStudentNoFromText(cleaned);
+    if (found !== "번호미상") lastNo = found;
+    pages.push({ page: `${i}쪽`, studentNo: lastNo, text: cleaned });
   }
   return pages;
 }
@@ -127,26 +136,59 @@ async function extractPdfPages(file) {
 async function extractSpreadsheetPages(file) {
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: "array" });
-  const pages = [];
-  wb.SheetNames.forEach((sheetName, idx) => {
+  const units = [];
+
+  wb.SheetNames.forEach((sheetName, sheetIdx) => {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: "" });
-    const text = rows
-      .map((row) => row.map((cell) => String(cell ?? "").trim()).filter(Boolean).join(" | "))
-      .filter(Boolean)
-      .join(" . ");
-    pages.push({
-      page: `${idx + 1}(${sheetName})`,
-      text: normalizeCommaSpacing(stripWatermark(text)),
+    if (!rows.length) return;
+
+    const headerRow = rows[0].map((c) => String(c ?? "").trim());
+    const noColIdx = headerRow.findIndex((h) => /^(번호|연번|no\.?)$/i.test(h));
+    const nameColIdx = headerRow.findIndex((h) => /^(성명|이름)$/.test(h));
+
+    let currentNo = "번호미상";
+    let currentRows = [];
+
+    const flush = (rowNum) => {
+      if (!currentRows.length) return;
+      const text = normalizeCommaSpacing(stripWatermark(currentRows.join(" . ")));
+      units.push({
+        page: `${sheetIdx + 1}(${sheetName})·${rowNum}행`,
+        studentNo: currentNo,
+        text,
+      });
+    };
+
+    rows.forEach((row, rIdx) => {
+      if (rIdx === 0 && (noColIdx !== -1 || nameColIdx !== -1)) return;
+      const cells = row.map((c) => String(c ?? "").trim());
+      if (!cells.some(Boolean)) return;
+
+      const rawNo = noColIdx !== -1 ? cells[noColIdx] : cells[0];
+      const noMatch = String(rawNo || "").match(/^(\d{1,2})(?:번)?$/);
+
+      const sanitizedCells = cells.filter((_, cIdx) => cIdx !== nameColIdx);
+      const line = sanitizedCells.filter(Boolean).join(" | ");
+
+      if (noMatch) {
+        flush(rIdx + 1);
+        currentNo = `${Number(noMatch[1])}번`;
+        currentRows = [line];
+      } else {
+        currentRows.push(line);
+      }
     });
+    flush(rows.length);
   });
-  return pages.length ? pages : [{ page: "1(Sheet1)", text: "" }];
+
+  return units.length ? units : [{ page: "1(Sheet1)", studentNo: "번호미상", text: "" }];
 }
 
 function inspectPages(pages) {
   const issues = [];
   let hasSportsClubAnywhere = false;
 
-  pages.forEach(({ page, text: rawText }) => {
+  pages.forEach(({ page, studentNo = "번호미상", text: rawText }) => {
     if (!rawText) return;
     const text = normalizeCommaSpacing(stripWatermark(rawText));
 
@@ -160,6 +202,7 @@ function inspectPages(pages) {
       if (n !== RULES.attendanceDays) {
         issues.push({
           page,
+          studentNo,
           type: "출결",
           level: "error",
           msg: `출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`,
@@ -171,6 +214,7 @@ function inspectPages(pages) {
       if (!text.includes(area)) {
         issues.push({
           page,
+          studentNo,
           type: "창체",
           level: "warn",
           msg: `창체 '${area}' 항목 미확인`,
@@ -181,6 +225,7 @@ function inspectPages(pages) {
     if (text.includes("스포츠클럽") && /(참여함|활동함|노력함|우수|태도)/.test(text)) {
       issues.push({
         page,
+        studentNo,
         type: "창체",
         level: "warn",
         msg: "스포츠클럽에 클럽명 외 서술 내용 포함 가능성",
@@ -199,6 +244,7 @@ function inspectPages(pages) {
         const fixed = parts.map((p) => `${p}.`).join("-");
         issues.push({
           page,
+          studentNo,
           type: "기간표기",
           level: "error",
           msg: `'${m[0].trim()}' → '(${fixed})'`,
@@ -207,6 +253,7 @@ function inspectPages(pages) {
     } else if (text.includes("~")) {
       issues.push({
         page,
+        studentNo,
         type: "기간표기",
         level: "error",
         msg: "물결표(~) 발견 → (2026.03.01.-2026.08.20.) 형식 권장",
@@ -217,6 +264,7 @@ function inspectPages(pages) {
       if (text.includes(find)) {
         issues.push({
           page,
+          studentNo,
           type: "용어",
           level,
           msg: `'${find}' → '${replace}'`,
@@ -228,6 +276,7 @@ function inspectPages(pages) {
       if (text.includes(person)) {
         issues.push({
           page,
+          studentNo,
           type: "인물명",
           level: "error",
           msg: `실존 인물명: '${person}'`,
@@ -240,6 +289,7 @@ function inspectPages(pages) {
     if (specials) {
       issues.push({
         page,
+        studentNo,
         type: "특수문자",
         level: "error",
         msg: `특수문자: ${[...new Set(specials)].join(" ")}`,
@@ -258,6 +308,7 @@ function inspectPages(pages) {
       const context = dotTargetText.slice(start, end).trim();
       issues.push({
         page,
+        studentNo,
         type: "기호",
         level: "warn",
         msg: `'${token}'`,
@@ -265,7 +316,6 @@ function inspectPages(pages) {
       });
     });
 
-    // 문장 내 절 연결 쉼표(~~하고, ~~하며, ~~고, 등) 탐지
     text.split(/[.!?|]/).forEach((rawSent) => {
       const sent = rawSent.trim();
       if (!sent || !sent.includes(",")) return;
@@ -276,6 +326,7 @@ function inspectPages(pages) {
         const examples = [...new Set(clauseMatches.map((m) => `${m[1]},`))].join(" ");
         issues.push({
           page,
+          studentNo,
           type: "문체",
           level: "warn",
           msg: `절 연결 쉼표(${examples}) → 쉼표 제거 권장`,
@@ -289,6 +340,7 @@ function inspectPages(pages) {
     const scope = pages.length === 1 ? String(pages[0].page) : `1~${pages.length}단위`;
     issues.unshift({
       page: scope,
+      studentNo: "전체",
       type: "창체",
       level: "warn",
       msg: "스포츠클럽 기재 없음",
@@ -317,7 +369,12 @@ export default function App() {
     return issues.filter((it) => {
       if (levelFilter !== "all" && it.level !== levelFilter) return false;
       if (typeFilter !== "전체" && it.type !== typeFilter) return false;
-      if (q && !`${it.page} ${it.type} ${it.msg} ${it.context || ""}`.toLowerCase().includes(q)) {
+      if (
+        q &&
+        !`${it.studentNo} ${it.page} ${it.type} ${it.msg} ${it.context || ""}`
+          .toLowerCase()
+          .includes(q)
+      ) {
         return false;
       }
       return true;
@@ -331,6 +388,7 @@ export default function App() {
         level: it.level,
         type: it.type,
         msg: it.msg,
+        studentNos: [it.studentNo],
         pages: [it.page],
         contexts: it.context ? [it.context] : [],
         count: 1,
@@ -345,12 +403,14 @@ export default function App() {
           level: it.level,
           type: it.type,
           msg: it.msg,
+          studentNos: [],
           pages: [],
           contexts: [],
           count: 0,
         });
       }
       const entry = map.get(key);
+      entry.studentNos.push(it.studentNo);
       entry.pages.push(it.page);
       if (it.context) entry.contexts.push(it.context);
       entry.count += 1;
@@ -383,8 +443,8 @@ export default function App() {
 
   const downloadCsv = () => {
     const rows = [
-      ["단위/쪽수", "구분", "심각도", "내용", "문맥"],
-      ...issues.map((i) => [i.page, i.type, i.level, i.msg, i.context || ""]),
+      ["번호", "단위/쪽수", "구분", "심각도", "내용", "문맥"],
+      ...issues.map((i) => [i.studentNo, i.page, i.type, i.level, i.msg, i.context || ""]),
     ];
     const csv =
       "\uFEFF" +
@@ -481,7 +541,7 @@ export default function App() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="시트/쪽수, 용어, 가운뎃점 단어 검색..."
+                placeholder="번호(예: 3번), 시트/쪽수, 용어, 가운뎃점 검색..."
                 className="w-full bg-transparent text-sm outline-none"
               />
             </div>
@@ -525,7 +585,15 @@ export default function App() {
                 const isError = row.level === "error";
                 const canExpand = row.count > 1 || row.contexts.length > 0;
                 const open = !!expandedKeys[row.key];
+                const uniqueNos = [...new Set(row.studentNos)];
                 const uniquePages = [...new Set(row.pages)];
+                const noLabel =
+                  uniqueNos.length === 1
+                    ? uniqueNos[0]
+                    : uniqueNos.length <= 4
+                    ? uniqueNos.join(", ")
+                    : `${uniqueNos.length}명`;
+
                 return (
                   <li
                     key={row.key}
@@ -555,6 +623,9 @@ export default function App() {
                           }`}
                         />
                       )}
+                      <span className="rounded bg-slate-900 px-2 py-0.5 text-xs font-bold text-white">
+                        {noLabel}
+                      </span>
                       <span className="rounded bg-white px-2 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
                         {uniquePages.length === 1 ? uniquePages[0] : `${uniquePages.length}곳`}
                       </span>
@@ -575,6 +646,9 @@ export default function App() {
                               key={i}
                               className="rounded bg-white px-2.5 py-1 ring-1 ring-slate-200"
                             >
+                              <span className="mr-1.5 font-bold text-slate-900">
+                                {row.studentNos[i]}
+                              </span>
                               <span className="mr-2 font-semibold text-slate-500">
                                 {row.pages[i]}
                               </span>
@@ -588,6 +662,7 @@ export default function App() {
                                 key={i}
                                 className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200"
                               >
+                                <strong className="mr-1 text-slate-900">{row.studentNos[i]}</strong>
                                 {p}
                               </span>
                             ))}

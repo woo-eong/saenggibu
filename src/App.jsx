@@ -383,7 +383,6 @@ function inspectPages(pages) {
         });
       });
     } else if (text.includes("~")) {
-      // 따옴표 안의 예시 표현('~할 것 같다', "~하지 않을 것 같다" 등)은 제외
       const tildeCheckText = text.replace(/['"‘“]\s*~[^'"’”]{0,20}['"’”]/g, "");
       if (tildeCheckText.includes("~")) {
         const idx = text.indexOf("~");
@@ -477,7 +476,10 @@ function inspectPages(pages) {
       const firstZoom = zoomMatches[0];
       const idx = firstZoom.index ?? 0;
       const section = findSectionAtIndex(text, idx);
-      const ctx = text.slice(Math.max(0, idx - 20), Math.min(text.length, idx + firstZoom[0].length + 25));
+      const ctx = text.slice(
+        Math.max(0, idx - 20),
+        Math.min(text.length, idx + firstZoom[0].length + 25)
+      );
       issues.push({
         page,
         section,
@@ -698,6 +700,7 @@ function inspectPages(pages) {
     });
   });
 
+  // 스포츠클럽 기재 누락 — 필수 수정(error)
   const studentUnits = pages.filter((p) => p.text !== "__MISSING_CREATIVE_HEADER__");
   if (studentUnits.length > 0 && !hasSportsClubAnywhere) {
     const scope =
@@ -760,7 +763,7 @@ export default function App() {
   const [typeFilter, setTypeFilter] = useState("전체");
   const [selectedStudent, setSelectedStudent] = useState("전체");
   const [collapsedStudents, setCollapsedStudents] = useState({});
-  const [openDetails, setOpenDetails] = useState({});
+  const [manualClosedDetails, setManualClosedDetails] = useState({});
   const [checkedStudents, setCheckedStudents] = useState({});
   const [copiedStudent, setCopiedStudent] = useState("");
   const [loading, setLoading] = useState(false);
@@ -812,6 +815,15 @@ export default function App() {
     }));
   }, [filteredIssues]);
 
+  const isDetailOpen = (detailKey) => !manualClosedDetails[detailKey];
+
+  const toggleDetail = (detailKey) => {
+    setManualClosedDetails((prev) => ({
+      ...prev,
+      [detailKey]: !prev[detailKey],
+    }));
+  };
+
   const setAllStudentsCollapsed = (collapsed) => {
     const next = {};
     groupedByStudent.forEach((g) => {
@@ -848,7 +860,7 @@ export default function App() {
       setTypeFilter("전체");
       setSelectedStudent("전체");
       setCollapsedStudents({});
-      setOpenDetails({});
+      setManualClosedDetails({});
       setCheckedStudents({});
     } finally {
       setLoading(false);
@@ -933,6 +945,7 @@ export default function App() {
                 setLevelFilter("all");
                 setTypeFilter("전체");
                 setSelectedStudent("전체");
+                setManualClosedDetails({});
               }}
               className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
             >
@@ -1154,7 +1167,7 @@ export default function App() {
                         {group.rows.map((row) => {
                           const isError = row.level === "error";
                           const detailKey = `${group.studentLabel}::${row.key}`;
-                          const detailOpen = !!openDetails[detailKey];
+                          const detailOpen = isDetailOpen(detailKey);
                           const hasCtx = row.contexts.length > 0;
                           const badgeStyle =
                             SECTION_BADGE_INLINE[row.section] || SECTION_BADGE_INLINE.기타;
@@ -1201,12 +1214,7 @@ export default function App() {
                                 {hasCtx && (
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      setOpenDetails((prev) => ({
-                                        ...prev,
-                                        [detailKey]: !detailOpen,
-                                      }))
-                                    }
+                                    onClick={() => toggleDetail(detailKey)}
                                     className="ml-auto text-xs font-semibold text-indigo-700 hover:underline"
                                   >
                                     {detailOpen ? "문맥 닫기" : "문맥 보기"}

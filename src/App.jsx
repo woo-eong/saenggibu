@@ -20,8 +20,9 @@ const RULES = {
   allowedDotPhrases: ["자율·자치/동아리/진로활동", "자율·자치"],
   allowedCenters: ["발명교육센터", "영재교육원"],
   replacements: [
-    { find: "아주한마음운동회", replace: "가을운동회", level: "error" },
-    { find: "아주 한마음 운동회", replace: "가을운동회", level: "error" },
+    { find: "아주한마음운동회", replace: "가을 운동회", level: "error" },
+    { find: "아주 한마음 운동회", replace: "가을 운동회", level: "error" },
+    { find: "한마음운동회", replace: "가을 운동회", level: "error" },
     { find: "책마루 전시회", replace: "책 축제 또는 책 행사", level: "error" },
     { find: "커리어넷", replace: "진로 정보 사이트", level: "error" },
     { find: "롯데월드", replace: "기관/업체명 삭제 또는 순화", level: "error" },
@@ -88,7 +89,9 @@ const SAMPLE_PAGES = [
     page: "1(샘플)·2행",
     studentLabel: "1번 홍길동",
     hasCreativeHeader: true,
-    text: "(쑥쑥 줄넘기반 : 방과후학교스포츠클럽). 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
+    rawCellText:
+      "(쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
+    text: "(쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
   },
 ];
 
@@ -157,11 +160,14 @@ async function extractSpreadsheetPages(file) {
 
     const flush = (rowNum) => {
       if (!currentRows.length) return;
-      const text = normalizeCommaSpacing(stripWatermark(currentRows.join(" . ")));
+      const joined = currentRows.join(" | ");
+      const rawCellText = stripWatermark(joined);
+      const text = normalizeCommaSpacing(rawCellText);
       units.push({
         page: `${sheetIdx + 1}(${sheetName})·${rowNum}행`,
         studentLabel: currentLabel,
         hasCreativeHeader,
+        rawCellText,
         text,
       });
     };
@@ -205,6 +211,7 @@ async function extractSpreadsheetPages(file) {
         page: `${sheetIdx + 1}(${sheetName})`,
         studentLabel: "전체",
         hasCreativeHeader: false,
+        rawCellText: "",
         text: "__MISSING_CREATIVE_HEADER__",
       });
     }
@@ -212,14 +219,22 @@ async function extractSpreadsheetPages(file) {
 
   return units.length
     ? units
-    : [{ page: "1(Sheet1)", studentLabel: "번호미상", hasCreativeHeader: true, text: "" }];
+    : [
+        {
+          page: "1(Sheet1)",
+          studentLabel: "번호미상",
+          hasCreativeHeader: true,
+          rawCellText: "",
+          text: "",
+        },
+      ];
 }
 
 function inspectPages(pages) {
   const issues = [];
   let hasSportsClubAnywhere = false;
 
-  pages.forEach(({ page, studentLabel = "번호미상", text: rawText }) => {
+  pages.forEach(({ page, studentLabel = "번호미상", rawCellText = "", text: rawText }) => {
     if (!rawText) return;
 
     if (rawText === "__MISSING_CREATIVE_HEADER__") {
@@ -234,6 +249,7 @@ function inspectPages(pages) {
     }
 
     const text = normalizeCommaSpacing(stripWatermark(rawText));
+    const cellSource = rawCellText || text;
 
     if (text.includes("스포츠클럽") || text.includes("방과후학교스포츠클럽")) {
       hasSportsClubAnywhere = true;
@@ -308,16 +324,23 @@ function inspectPages(pages) {
       }
     });
 
-    if (/\s+[,.)]/.test(rawText)) {
+    const spacePunctMatches = [...cellSource.matchAll(/([^\s|]{1,12})\s+([,.)])/g)];
+    if (spacePunctMatches.length > 0) {
+      const examples = [
+        ...new Set(spacePunctMatches.map((m) => `${m[1]} ${m[2]}`)),
+      ]
+        .slice(0, 3)
+        .join(", ");
       issues.push({
         page,
         studentLabel,
         type: "오타/띄어쓰기",
         level: "warn",
-        msg: "문장부호 앞 불필요한 공백 발견",
-        context: rawText.slice(0, 120),
+        msg: `문장부호 앞 불필요한 공백 (${examples})`,
+        context: cellSource.slice(0, 140),
       });
     }
+
     if (/\.\.{2,}/.test(text)) {
       issues.push({
         page,
@@ -451,7 +474,7 @@ export default function App() {
   const [levelFilter, setLevelFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("전체");
   const [selectedStudent, setSelectedStudent] = useState("전체");
-  const [openStudents, setOpenStudents] = useState({});
+  const [collapsedStudents, setCollapsedStudents] = useState({});
   const [openDetails, setOpenDetails] = useState({});
   const [checkedStudents, setCheckedStudents] = useState({});
   const [copiedStudent, setCopiedStudent] = useState("");
@@ -504,12 +527,12 @@ export default function App() {
     }));
   }, [filteredIssues]);
 
-  const setAllStudentsOpen = (open) => {
+  const setAllStudentsCollapsed = (collapsed) => {
     const next = {};
     groupedByStudent.forEach((g) => {
-      next[g.studentLabel] = open;
+      next[g.studentLabel] = collapsed;
     });
-    setOpenStudents(next);
+    setCollapsedStudents(next);
   };
 
   const copyStudentSummary = async (group) => {
@@ -539,7 +562,7 @@ export default function App() {
       setLevelFilter("all");
       setTypeFilter("전체");
       setSelectedStudent("전체");
-      setOpenStudents({});
+      setCollapsedStudents({});
       setOpenDetails({});
       setCheckedStudents({});
     } finally {
@@ -684,14 +707,14 @@ export default function App() {
             </select>
             <button
               type="button"
-              onClick={() => setAllStudentsOpen(true)}
+              onClick={() => setAllStudentsCollapsed(false)}
               className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               모두 펴기
             </button>
             <button
               type="button"
-              onClick={() => setAllStudentsOpen(false)}
+              onClick={() => setAllStudentsCollapsed(true)}
               className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               모두 접기
@@ -724,8 +747,7 @@ export default function App() {
           ) : (
             <div className="space-y-2.5">
               {groupedByStudent.map((group) => {
-                const isOpen =
-                  openStudents[group.studentLabel] ?? (groupedByStudent.length === 1);
+                const isOpen = !collapsedStudents[group.studentLabel];
                 const isDone = !!checkedStudents[group.studentLabel];
                 const typeSummary = [
                   ...group.rows.reduce((acc, r) => {
@@ -763,9 +785,9 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() =>
-                            setOpenStudents((prev) => ({
+                            setCollapsedStudents((prev) => ({
                               ...prev,
-                              [group.studentLabel]: !isOpen,
+                              [group.studentLabel]: !prev[group.studentLabel],
                             }))
                           }
                           className="flex flex-wrap items-center gap-2 text-left"

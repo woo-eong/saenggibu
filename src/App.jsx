@@ -140,7 +140,56 @@ async function extractSpreadsheetPages(file) {
 
       if (noMatch) {
         flush(rIdx + 1);
-        const noStr = `${Number(noMatch[1])}번`; currentLabel = rawName ? `${noStr} ${rawName}` : noStr; currentRows = [line]; } else { if (rawName && currentLabel && !currentLabel.includes(" ")) { currentLabel = `${currentLabel} ${rawName}`; } currentRows.push(line); } }); flush(rows.length); });  return units.length ? units : [{ page: "1(Sheet1)", studentLabel: "번호미상", text: "" }]; }  function inspectPages(pages) { const issues = []; let hasSportsClubAnywhere = false;  pages.forEach(({ page, studentLabel = "번호미상", text: rawText }) => { if (!rawText) return; const text = normalizeCommaSpacing(stripWatermark(rawText));  if (text.includes("스포츠클럽")) { hasSportsClubAnywhere = true; }  const dayMatches = [...text.matchAll(/(?:출석\vert{}수업)\s*일수[^\d]{0,10}(\d{2,3})\s*일/g)]; dayMatches.forEach((m) => { const n = Number(m[1]); if (n !== RULES.attendanceDays) { issues.push({ page, studentLabel, type: "출결", level: "error", msg: `출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`, }); } });  ["자율", "동아리"].forEach((area) => { if (!text.includes(area)) { issues.push({ page, studentLabel, type: "창체", level: "warn", msg: `창체 '${area}' 항목 미확인`,
+        const noStr = `${Number(noMatch[1])}번`;
+        currentLabel = rawName ? `${noStr} ${rawName}` : noStr;
+        currentRows = [line];
+      } else {
+        if (rawName && currentLabel && !currentLabel.includes(" ")) {
+          currentLabel = `${currentLabel} ${rawName}`;
+        }
+        currentRows.push(line);
+      }
+    });
+    flush(rows.length);
+  });
+
+  return units.length ? units : [{ page: "1(Sheet1)", studentLabel: "번호미상", text: "" }];
+}
+
+function inspectPages(pages) {
+  const issues = [];
+  let hasSportsClubAnywhere = false;
+
+  pages.forEach(({ page, studentLabel = "번호미상", text: rawText }) => {
+    if (!rawText) return;
+    const text = normalizeCommaSpacing(stripWatermark(rawText));
+
+    if (text.includes("스포츠클럽")) {
+      hasSportsClubAnywhere = true;
+    }
+
+    const dayMatches = [...text.matchAll(/(?:출석|수업)\s*일수[^\d]{0,10}(\d{2,3})\s*일/g)];
+    dayMatches.forEach((m) => {
+      const n = Number(m[1]);
+      if (n !== RULES.attendanceDays) {
+        issues.push({
+          page,
+          studentLabel,
+          type: "출결",
+          level: "error",
+          msg: `출석일수 ${n}일 (기준 ${RULES.attendanceDays}일)`,
+        });
+      }
+    });
+
+    ["자율", "동아리"].forEach((area) => {
+      if (!text.includes(area)) {
+        issues.push({
+          page,
+          studentLabel,
+          type: "창체",
+          level: "warn",
+          msg: `창체 '${area}' 항목 미확인`,
         });
       }
     });
@@ -164,7 +213,45 @@ async function extractSpreadsheetPages(file) {
           .split("~")
           .map((p) => p.trim().replace(/\.+$/, ""))
           .filter(Boolean);
-        const fixed = parts.map((p) => `${p}.`).join("-"); issues.push({ page, studentLabel, type: "기간표기", level: "error", msg: `'${m[0].trim()}' → '(${fixed})'`, }); }); } else if (text.includes("~")) { issues.push({ page, studentLabel, type: "기간표기", level: "error", msg: "물결표(~) 발견 → (2026.03.01.-2026.08.20.) 형식 권장", }); }  RULES.replacements.forEach(({ find, replace, level }) => { if (text.includes(find)) { issues.push({ page, studentLabel, type: "용어", level, msg: `'${find}' → '${replace}'`, }); } });  RULES.realPeople.forEach((person) => { if (text.includes(person)) { issues.push({ page, studentLabel, type: "인물명", level: "error", msg: `실존 인물명: '${person}'`,
+        const fixed = parts.map((p) => `${p}.`).join("-");
+        issues.push({
+          page,
+          studentLabel,
+          type: "기간표기",
+          level: "error",
+          msg: `'${m[0].trim()}' → '(${fixed})'`,
+        });
+      });
+    } else if (text.includes("~")) {
+      issues.push({
+        page,
+        studentLabel,
+        type: "기간표기",
+        level: "error",
+        msg: "물결표(~) 발견 → (2026.03.01.-2026.08.20.) 형식 권장",
+      });
+    }
+
+    RULES.replacements.forEach(({ find, replace, level }) => {
+      if (text.includes(find)) {
+        issues.push({
+          page,
+          studentLabel,
+          type: "용어",
+          level,
+          msg: `'${find}' → '${replace}'`,
+        });
+      }
+    });
+
+    RULES.realPeople.forEach((person) => {
+      if (text.includes(person)) {
+        issues.push({
+          page,
+          studentLabel,
+          type: "인물명",
+          level: "error",
+          msg: `실존 인물명: '${person}'`,
         });
       }
     });
@@ -396,4 +483,204 @@ export default function App() {
 
         <div className="grid grid-cols-3 gap-3">
           <button
-            onClick={() => setLevelFilter("all
+            onClick={() => setLevelFilter("all")}
+            className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+              levelFilter === "all" ? "border-slate-900 ring-1 ring-slate-900" : "border-slate-200"
+            }`}
+          >
+            <div className="text-xs font-medium text-slate-500">전체 지적</div>
+            <div className="mt-1 text-2xl font-bold">{issues.length}건</div>
+          </button>
+          <button
+            onClick={() => setLevelFilter((v) => (v === "error" ? "all" : "error"))}
+            className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+              levelFilter === "error" ? "border-red-600 ring-1 ring-red-600" : "border-slate-200"
+            }`}
+          >
+            <div className="text-xs font-medium text-red-600">필수 수정(오류)</div>
+            <div className="mt-1 text-2xl font-bold text-red-600">{errorCount}건</div>
+          </button>
+          <button
+            onClick={() => setLevelFilter((v) => (v === "warn" ? "all" : "warn"))}
+            className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${
+              levelFilter === "warn" ? "border-amber-500 ring-1 ring-amber-500" : "border-slate-200"
+            }`}
+          >
+            <div className="text-xs font-medium text-amber-600">확인 권장(경고)</div>
+            <div className="mt-1 text-2xl font-bold text-amber-600">{warnCount}건</div>
+          </button>
+        </div>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-xl border border-slate-200 px-3 py-1.5">
+              <Search className="h-4 w-4 text-slate-400" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="번호·이름, 시트/행, 용어, 가운뎃점 검색..."
+                className="w-full bg-transparent text-sm outline-none"
+              />
+            </div>
+            <label className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+              <input
+                type="checkbox"
+                checked={groupSimilar}
+                onChange={(e) => setGroupSimilar(e.target.checked)}
+                className="rounded"
+              />
+              동일 항목 묶기
+            </label>
+          </div>
+
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {TYPE_FILTERS.map((t) => {
+              const active = typeFilter === t;
+              return (
+                <button
+                  key={t}
+                  onClick={() => setTypeFilter(t)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    active
+                      ? "bg-slate-900 text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  {t}
+                </button>
+              );
+            })}
+          </div>
+
+          {displayRows.length === 0 ? (
+            <div className="flex items-center gap-2 py-10 text-sm text-emerald-700">
+              <CheckCircle2 className="h-5 w-5" /> 조건에 맞는 지적 사항이 없습니다.
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
+                    <th className="w-36 px-3 py-2.5">번호 · 이름</th>
+                    <th className="w-36 px-3 py-2.5">위치</th>
+                    <th className="w-24 px-3 py-2.5">구분</th>
+                    <th className="px-3 py-2.5">점검 내용</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {displayRows.map((row) => {
+                    const isError = row.level === "error";
+                    const canExpand = row.count > 1 || row.contexts.length > 0;
+                    const open = !!expandedKeys[row.key];
+                    const uniqueLabels = [...new Set(row.studentLabels)];
+                    const uniquePages = [...new Set(row.pages)];
+                    const studentText =
+                      uniqueLabels.length === 1
+                        ? uniqueLabels[0]
+                        : uniqueLabels.length <= 2
+                        ? uniqueLabels.join(", ")
+                        : `${uniqueLabels[0]} 외 ${uniqueLabels.length - 1}명`;
+                    const pageText =
+                      uniquePages.length === 1 ? uniquePages[0] : `${uniquePages.length}곳`;
+
+                    return (
+                      <React.Fragment key={row.key}>
+                        <tr
+                          className={`align-top ${
+                            isError ? "bg-red-50/40" : "bg-amber-50/30"
+                          }`}
+                        >
+                          <td className="px-3 py-2.5 font-semibold text-slate-900">
+                            <div className="flex items-center gap-1.5">
+                              {canExpand ? (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpand(row.key)}
+                                  className="inline-flex items-center rounded bg-white px-1 py-0.5 text-xs text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"
+                                  title="상세 펼치기"
+                                >
+                                  {open ? (
+                                    <ChevronDown className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              ) : (
+                                <AlertTriangle
+                                  className={`h-4 w-4 shrink-0 ${
+                                    isError ? "text-red-500" : "text-amber-500"
+                                  }`}
+                                />
+                              )}
+                              <span className="leading-snug">{studentText}</span>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 text-xs text-slate-600">{pageText}</td>
+                          <td className="px-3 py-2.5">
+                            <span
+                              className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold ${
+                                isError
+                                  ? "bg-red-100 text-red-700"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {row.type}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 leading-relaxed text-slate-900">
+                            <span>{row.msg}</span>
+                            {row.count > 1 && (
+                              <span className="ml-2 rounded bg-slate-200/80 px-1.5 py-0.5 text-xs font-medium text-slate-700">
+                                {row.count}건
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                        {canExpand && open && (
+                          <tr className="bg-slate-50/80">
+                            <td colSpan={4} className="px-4 py-2.5 text-xs text-slate-700">
+                              <div className="space-y-1">
+                                {row.contexts.length > 0 ? (
+                                  row.contexts.slice(0, 12).map((ctx, i) => (
+                                    <div
+                                      key={i}
+                                      className="rounded bg-white px-2.5 py-1.5 ring-1 ring-slate-200"
+                                    >
+                                      <span className="mr-2 font-semibold text-slate-900">
+                                        {row.studentLabels[i]}
+                                      </span>
+                                      <span className="mr-2 text-slate-500">{row.pages[i]}</span>
+                                      {ctx}
+                                    </div>
+                                  ))
+                                ) : (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {row.pages.map((p, i) => (
+                                      <span
+                                        key={i}
+                                        className="rounded bg-white px-2 py-1 ring-1 ring-slate-200"
+                                      >
+                                        <strong className="mr-1 text-slate-900">
+                                          {row.studentLabels[i]}
+                                        </strong>
+                                        {p}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -17,8 +17,8 @@ const RULES = {
   attendanceDays: 191,
   allowedDotPhrases: ["자율·자치/동아리/진로활동", "자율·자치"],
   replacements: [
-    { find: "아주한마음운동회", replace: "가을운동회", level: "error" },
-    { find: "아주 한마음 운동회", replace: "가을운동회", level: "error" },
+    { find: "아주한마음운동회", replace: "가을 운동회", level: "error" },
+    { find: "아주 한마음 운동회", replace: "가을 운동회", level: "error" },
     { find: "책마루 전시회", replace: "책 축제 또는 책 행사", level: "error" },
     { find: "커리어넷", replace: "진로 정보 사이트", level: "error" },
     { find: "롯데월드", replace: "기관/업체명 삭제 또는 순화", level: "error" },
@@ -32,6 +32,21 @@ const RULES = {
     { find: "카카오톡", replace: "메신저 서비스", level: "warn" },
     { find: "아이패드", replace: "태블릿PC", level: "warn" },
     { find: "MBTI", replace: "성격유형 검사", level: "warn" },
+  ],
+  typoRules: [
+    { find: "성실히함", replace: "성실히 함", level: "warn" },
+    { find: "잘함", replace: "잘 함", level: "warn" },
+    { find: "되엇", replace: "되었", level: "error" },
+    { find: "햇다", replace: "했다", level: "error" },
+    { find: "헀다", replace: "했다", level: "error" },
+    { find: "어떻해", replace: "어떻게", level: "error" },
+    { find: "금새", replace: "금세", level: "warn" },
+    { find: "몇일", replace: "며칠", level: "warn" },
+    { find: "문안하다", replace: "무난하다", level: "warn" },
+    { find: "역활", replace: "역할", level: "error" },
+    { find: "의사소통능력", replace: "의사소통 능력", level: "warn" },
+    { find: "자기주도적", replace: "자기 주도적", level: "warn" },
+    { find: "협동학습", replace: "협동 학습", level: "warn" },
   ],
   realPeople: [
     "선동열",
@@ -69,7 +84,7 @@ const SAMPLE_PAGES = [
   {
     page: "1(샘플)",
     studentLabel: "1번 홍길동",
-    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 친구를 돕고, 발표에 참여함. 자율·자치/동아리/진로활동. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 선율·리듬·화음 등 음악적 요소를 익히고 선동열·이승엽 선수를 조사함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
+    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역활 분담을 잘함. 친구를 돕고, 발표에 참여함. 자율·자치/동아리/진로활동. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 선율·리듬·화음 등 음악적 요소를 익히고 선동열·이승엽 선수를 조사함.",
   },
 ];
 
@@ -244,6 +259,38 @@ function inspectPages(pages) {
       }
     });
 
+    RULES.typoRules.forEach(({ find, replace, level }) => {
+      if (text.includes(find)) {
+        issues.push({
+          page,
+          studentLabel,
+          type: "오타/띄어쓰기",
+          level,
+          msg: `'${find}' → '${replace}'`,
+        });
+      }
+    });
+
+    if (/\s+[,.)]/.test(rawText)) {
+      issues.push({
+        page,
+        studentLabel,
+        type: "오타/띄어쓰기",
+        level: "warn",
+        msg: "문장부호 앞 불필요한 공백 발견",
+        context: rawText.slice(0, 120),
+      });
+    }
+    if (/\.\.{2,}/.test(text)) {
+      issues.push({
+        page,
+        studentLabel,
+        type: "오타/띄어쓰기",
+        level: "warn",
+        msg: "연속 마침표(..) 발견",
+      });
+    }
+
     RULES.realPeople.forEach((person) => {
       if (text.includes(person)) {
         issues.push({
@@ -322,7 +369,18 @@ function inspectPages(pages) {
   return issues;
 }
 
-const TYPE_FILTERS = ["전체", "문체", "기간표기", "용어", "인물명", "특수문자", "기호", "창체", "출결"];
+const TYPE_FILTERS = [
+  "전체",
+  "오타/띄어쓰기",
+  "문체",
+  "기간표기",
+  "용어",
+  "인물명",
+  "특수문자",
+  "기호",
+  "창체",
+  "출결",
+];
 
 export default function App() {
   const [fileName, setFileName] = useState("샘플 데이터");
@@ -437,7 +495,8 @@ export default function App() {
           <div className="space-y-1.5">
             <h1 className="text-lg font-bold tracking-tight">서울아주초 생기부 종합일람표 점검기</h1>
             <p className="text-xs text-slate-500">
-              로컬 브라우저 처리 · <span className="font-medium text-slate-700">{fileName}</span> ({pages.length}단위 · 표시 {displayRows.length}건)
+              로컬 브라우저 처리 · <span className="font-medium text-slate-700">{fileName}</span> (
+              {pages.length}단위 · 표시 {displayRows.length}건)
             </p>
             <div className="flex flex-wrap gap-1.5">
               <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-emerald-200">
@@ -454,12 +513,7 @@ export default function App() {
             <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-blue-700">
               <Upload className="h-4 w-4" />
               {loading ? "분석 중..." : "엑셀 업로드"}
-              <input
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                onChange={onFile}
-                className="hidden"
-              />
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={onFile} className="hidden" />
             </label>
             <button
               onClick={() => {
@@ -518,7 +572,7 @@ export default function App() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="번호·이름, 시트/행, 용어, 가운뎃점 검색..."
+                placeholder="번호·이름, 시트/행, 오타·띄어쓰기, 가운뎃점 검색..."
                 className="w-full bg-transparent text-sm outline-none"
               />
             </div>
@@ -563,7 +617,7 @@ export default function App() {
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                     <th className="w-36 px-3 py-2.5">번호 · 이름</th>
                     <th className="w-36 px-3 py-2.5">위치</th>
-                    <th className="w-24 px-3 py-2.5">구분</th>
+                    <th className="w-28 px-3 py-2.5">구분</th>
                     <th className="px-3 py-2.5">점검 내용</th>
                   </tr>
                 </thead>
@@ -586,9 +640,7 @@ export default function App() {
                     return (
                       <React.Fragment key={row.key}>
                         <tr
-                          className={`align-top ${
-                            isError ? "bg-red-50/40" : "bg-amber-50/30"
-                          }`}
+                          className={`align-top ${isError ? "bg-red-50/40" : "bg-amber-50/30"}`}
                         >
                           <td className="px-3 py-2.5 font-semibold text-slate-900">
                             <div className="flex items-center gap-1.5">

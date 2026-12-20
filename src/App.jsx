@@ -4,6 +4,7 @@ import { Upload, Download, AlertTriangle, CheckCircle2, Search, RotateCcw } from
 const RULES = {
   attendanceDays: 191,
   middleDotWarnThreshold: 1,
+  clauseCommaThreshold: 2,
   replacements: [
     { find: "아주한마음운동회", replace: "가을운동회", level: "error" },
     { find: "아주 한마음 운동회", replace: "가을운동회", level: "error" },
@@ -34,12 +35,52 @@ const RULES = {
   ],
 };
 
+const CLAUSE_COMMA_REGEX =
+  /(하고|하며|면서|고|며|지만|으나|되|하여|해서|으로서|으로써|통해|따라|위해|므로|등으로)\s*,/g;
+
+const LIST_ONLY_PHRASES = new Set([
+  "이상",
+  "이하",
+  "초과",
+  "미만",
+  "올림",
+  "버림",
+  "반올림",
+  "순차",
+  "반복",
+  "조건",
+  "지각",
+  "조퇴",
+  "결과",
+]);
+
 const SAMPLE_PAGES = [
   {
     page: 1,
-    text: "출석일수 191일. 교과학습발달상황: 수학 180° 회전 이해, 영재교육원·발명교육센터 수료. 창의적 체험활동: 자율, 동아리(독서부 - 책마루 전시회에서 발표함.), 학교스포츠클럽(배드민턴부). 진로: 선동열·이승엽 선수 탐구.",
+    text: "이상, 이하, 초과, 미만의 뜻을 설명함. 친구를 돕고, 의견을 나누며, 규칙을 지키고, 발표에 참여함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
   },
 ];
+
+function normalizeCommaSpacing(text) {
+  return text.replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ").trim();
+}
+
+function stripWatermark(text) {
+  return text
+    .replace(/서울아주초등학교\/[^\s]+(?:\s+[^\s/]+)*/g, "")
+    .replace(/\d{1,3}\.\d{1,3}\.\*+\.\d{1,3}/g, "")
+    .replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}\s+\d{1,2}:\d{2}/g, "")
+    .replace(/\b\d+\s*\/\s*\d+\b/g, "");
+}
+
+function isSimpleListSentence(sentence) {
+  const parts = sentence
+    .split(",")
+    .map((p) => p.replace(/(의\s*뜻.*|을\s*설명.*|을\s*구분.*|을\s*파악.*)$/g, "").trim())
+    .filter(Boolean);
+  if (parts.length < 2) return false;
+  return parts.every((p) => LIST_ONLY_PHRASES.has(p) || p.length <= 4);
+}
 
 async function extractPdfPages(file) {
   if (!window.pdfjsLib) {
@@ -59,22 +100,18 @@ async function extractPdfPages(file) {
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const text = content.items
-      .map((it) => it.str)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim();
-    pages.push({ page: i, text });
+    const raw = content.items.map((it) => it.str).join(" ");
+    pages.push({ page: i, text: normalizeCommaSpacing(stripWatermark(raw)) });
   }
   return pages;
 }
 
 function inspectPages(pages) {
   const issues = [];
-  pages.forEach(({ page, text }) => {
-    if (!text) return;
+  pages.forEach(({ page, text: rawText }) => {
+    if (!rawText) return;
+    const text = normalizeCommaSpacing(stripWatermark(rawText));
 
-    // 출석일수 191일 체크 (명시된 경우만)
     const dayMatches = [...text.matchAll(/(?:출석|수업)\s*일수[^\d]{0,10}(\d{2,3})\s*일/g)];
     dayMatches.forEach((m) => {
       const n = Number(m[1]);
@@ -88,7 +125,6 @@ function inspectPages(pages) {
       }
     });
 
-    // 창체 3영역 존재 여부
     ["자율", "동아리", "스포츠클럽"].forEach((area) => {
       if (!text.includes(area)) {
         issues.push({
@@ -100,7 +136,6 @@ function inspectPages(pages) {
       }
     });
 
-    // 스포츠클럽 발달상황/설명 포함 가능성 체크
     if (text.includes("스포츠클럽") && /(참여함|활동함|노력함|우수|태도)/.test(text)) {
       issues.push({
         page,
@@ -110,7 +145,6 @@ function inspectPages(pages) {
       });
     }
 
-    // 금지/순화 용어 (발명교육센터, 영재교육원은 제외)
     RULES.replacements.forEach(({ find, replace, level }) => {
       if (text.includes(find)) {
         issues.push({
@@ -122,7 +156,6 @@ function inspectPages(pages) {
       }
     });
 
-    // 실존 인물명 체크
     RULES.realPeople.forEach((person) => {
       if (text.includes(person)) {
         issues.push({
@@ -134,12 +167,8 @@ function inspectPages(pages) {
       }
     });
 
-    // 특수문자 (날짜, 쪽수 1/47, 워터마크 경로 제외 / ° 기호 포함)
-    const cleaned = text
-      .replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}/g, "")
-      .replace(/\b\d+\s*\/\s*\d+\b/g, "")
-      .replace(/서울아주초등학교\/[^\s]+/g, "");
-    const specials = cleaned.match(/[°×÷±*=<>@#$%^&*~`]/g);
+    const cleaned = text.replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}/g, "");
+    const specials = cleaned.match(/[°×÷±*=<>@#$%^&~`]/g);
     if (specials) {
       issues.push({
         page,
@@ -149,7 +178,6 @@ function inspectPages(pages) {
       });
     }
 
-    // 가운뎃점(·)은 열거형 오탐이 많으므로 경고(warn)로 분리
     const midDots = (cleaned.match(/·/g) || []).length;
     if (midDots >= RULES.middleDotWarnThreshold) {
       issues.push({
@@ -160,15 +188,24 @@ function inspectPages(pages) {
       });
     }
 
-    // AI 쉼표 과다 (문장 내 쉼표 3개 이상)
-    text.split(/[.!?]/).forEach((sent) => {
-      const commas = (sent.match(/,/g) || []).length;
-      if (commas >= 3) {
+    text.split(/[.!?]/).forEach((rawSent) => {
+      const sent = rawSent.trim();
+      if (!sent || !sent.includes(",")) return;
+      if (isSimpleListSentence(sent)) return;
+
+      const clauseMatches = [...sent.matchAll(CLAUSE_COMMA_REGEX)];
+      const totalCommas = (sent.match(/,/g) || []).length;
+
+      if (
+        clauseMatches.length >= RULES.clauseCommaThreshold ||
+        (clauseMatches.length >= 1 && totalCommas >= 3)
+      ) {
+        const patterns = [...new Set(clauseMatches.map((m) => m[0].replace(/\s+/g, "")))].join(" ");
         issues.push({
           page,
           type: "문체",
           level: "warn",
-          msg: `쉼표 ${commas}개 과다: "${sent.trim().slice(0, 40)}..."`,
+          msg: `절 연결 쉼표 과다(${patterns}, 총 ${totalCommas}개): "${sent.slice(0, 45)}..."`,
         });
       }
     });

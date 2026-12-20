@@ -13,8 +13,8 @@ import {
 
 const RULES = {
   attendanceDays: 191,
-  middleDotWarnThreshold: 1,
   clauseCommaThreshold: 2,
+  allowedDotPhrases: ["자율·자치/동아리/진로활동", "자율·자치"],
   replacements: [
     { find: "아주한마음운동회", replace: "가을운동회", level: "error" },
     { find: "아주 한마음 운동회", replace: "가을운동회", level: "error" },
@@ -67,7 +67,7 @@ const LIST_ONLY_PHRASES = new Set([
 const SAMPLE_PAGES = [
   {
     page: "1(샘플)",
-    text: "2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 이상, 이하, 초과, 미만의 뜻을 설명함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
+    text: "자율·자치/동아리/진로활동. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 선율·리듬·화음 등 음악적 요소를 익히고 선동열·이승엽 선수를 조사함. 서울아주초등학교/2026.12.20 15:31/10.3.***.80/오재영",
   },
 ];
 
@@ -81,6 +81,10 @@ function stripWatermark(text) {
     .replace(/\d{1,3}\.\d{1,3}\.\*+\.\d{1,3}/g, "")
     .replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}\s+\d{1,2}:\d{2}/g, "")
     .replace(/\b\d+\s*\/\s*\d+\b/g, "");
+}
+
+function stripAllowedDotPhrases(text) {
+  return RULES.allowedDotPhrases.reduce((acc, phrase) => acc.split(phrase).join(" "), text);
 }
 
 function isSimpleListSentence(sentence) {
@@ -234,15 +238,25 @@ function inspectPages(pages) {
       });
     }
 
-    const dotMatches = [...cleaned.matchAll(/[·ㆍ•∙﹒]/g)];
-    if (dotMatches.length >= RULES.middleDotWarnThreshold) {
+    // 가운뎃점 계열: 자율·자치 등 허용 표현 제외 후 실제 사용된 단어·문맥 추출
+    const dotTargetText = stripAllowedDotPhrases(cleaned);
+    const dotTokenMatches = [
+      ...dotTargetText.matchAll(/[^\s|.,()[\]"'“”‘’]*[·ㆍ•∙﹒][^\s|.,()[\]"'“”‘’]*/g),
+    ];
+    dotTokenMatches.forEach((m) => {
+      const token = m[0].trim();
+      if (!token) return;
+      const start = Math.max(0, m.index - 12);
+      const end = Math.min(dotTargetText.length, m.index + token.length + 12);
+      const context = dotTargetText.slice(start, end).trim();
       issues.push({
         page,
         type: "기호",
         level: "warn",
-        msg: `가운뎃점 계열 ${dotMatches.length}회`,
+        msg: `'${token}'`,
+        context: `…${context}…`,
       });
-    }
+    });
 
     text.split(/[.!?]/).forEach((rawSent) => {
       const sent = rawSent.trim();
@@ -299,7 +313,7 @@ export default function App() {
     return issues.filter((it) => {
       if (levelFilter !== "all" && it.level !== levelFilter) return false;
       if (typeFilter !== "전체" && it.type !== typeFilter) return false;
-      if (q && !`${it.page} ${it.type} ${it.msg}`.toLowerCase().includes(q)) return false;
+      if (q && !`${it.page} ${it.type} ${it.msg} ${it.context || ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [issues, levelFilter, typeFilter, query]);
@@ -312,6 +326,7 @@ export default function App() {
         type: it.type,
         msg: it.msg,
         pages: [it.page],
+        contexts: it.context ? [it.context] : [],
         count: 1,
       }));
     }
@@ -319,10 +334,19 @@ export default function App() {
     filtered.forEach((it) => {
       const key = `${it.level}::${it.type}::${it.msg}`;
       if (!map.has(key)) {
-        map.set(key, { key, level: it.level, type: it.type, msg: it.msg, pages: [], count: 0 });
+        map.set(key, {
+          key,
+          level: it.level,
+          type: it.type,
+          msg: it.msg,
+          pages: [],
+          contexts: [],
+          count: 0,
+        });
       }
       const entry = map.get(key);
       entry.pages.push(it.page);
+      if (it.context) entry.contexts.push(it.context);
       entry.count += 1;
     });
     return [...map.values()];
@@ -353,8 +377,8 @@ export default function App() {
 
   const downloadCsv = () => {
     const rows = [
-      ["단위/쪽수", "구분", "심각도", "내용"],
-      ...issues.map((i) => [i.page, i.type, i.level, i.msg]),
+      ["단위/쪽수", "구분", "심각도", "내용", "문맥"],
+      ...issues.map((i) => [i.page, i.type, i.level, i.msg, i.context || ""]),
     ];
     const csv =
       "\uFEFF" +
@@ -449,7 +473,7 @@ export default function App() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="시트/쪽수, 용어, 인물명 검색..."
+                placeholder="시트/쪽수, 용어, 가운뎃점 단어 검색..."
                 className="w-full bg-transparent text-sm outline-none"
               />
             </div>
@@ -491,7 +515,7 @@ export default function App() {
             <ul className="space-y-2">
               {displayRows.map((row) => {
                 const isError = row.level === "error";
-                const canExpand = row.count > 1;
+                const canExpand = row.count > 1 || row.contexts.length > 0;
                 const open = !!expandedKeys[row.key];
                 const uniquePages = [...new Set(row.pages)];
                 return (
@@ -509,7 +533,11 @@ export default function App() {
                           onClick={() => toggleExpand(row.key)}
                           className="flex items-center gap-0.5 rounded bg-white/80 px-1.5 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 hover:bg-white"
                         >
-                          {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                          {open ? (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          )}
                           ×{row.count}
                         </button>
                       ) : (
@@ -532,12 +560,28 @@ export default function App() {
                       <span className="font-medium text-slate-900">{row.msg}</span>
                     </div>
                     {canExpand && open && (
-                      <div className="mt-2 flex flex-wrap gap-1.5 pl-6 text-xs text-slate-600">
-                        {row.pages.map((p, i) => (
-                          <span key={i} className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200">
-                            {p}
-                          </span>
-                        ))}
+                      <div className="mt-2 space-y-1 pl-6 text-xs text-slate-600">
+                        {row.contexts.length > 0 ? (
+                          row.contexts.slice(0, 10).map((ctx, i) => (
+                            <div key={i} className="rounded bg-white px-2.5 py-1 ring-1 ring-slate-200">
+                              <span className="mr-2 font-semibold text-slate-500">
+                                {row.pages[i]}
+                              </span>
+                              {ctx}
+                            </div>
+                          ))
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {row.pages.map((p, i) => (
+                              <span
+                                key={i}
+                                className="rounded bg-white px-2 py-0.5 ring-1 ring-slate-200"
+                              >
+                                {p}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </li>

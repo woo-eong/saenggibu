@@ -225,13 +225,13 @@ function inspectPages(pages) {
       });
     }
 
-    const midDots = (cleaned.match(/·/g) || []).length;
-    if (midDots >= RULES.middleDotWarnThreshold) {
+    const dotMatches = [...cleaned.matchAll(/[·ㆍ•∙﹒]/g)];
+    if (dotMatches.length >= RULES.middleDotWarnThreshold) {
       issues.push({
         page,
         type: "기호",
         level: "warn",
-        msg: `가운뎃점(·) ${midDots}회 사용 — 지침 기준 확인 필요`,
+        msg: `가운뎃점 계열 ${dotMatches.length}회 사용 — 지침 기준 확인 필요`,
       });
     }
 

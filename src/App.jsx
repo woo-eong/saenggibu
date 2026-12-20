@@ -45,7 +45,6 @@ const RULES = {
     { find: "띵커벨", replace: "학습 도구", level: "error" },
     { find: "클래스팅", replace: "학급 소통 플랫폼", level: "error" },
     { find: "위두랑", replace: "학급 소통 플랫폼", level: "error" },
-    { find: "줌", replace: "화상회의 도구", level: "error" },
     { find: "챗GPT", replace: "인공지능 도구", level: "error" },
     { find: "코파일럿", replace: "인공지능 도구", level: "error" },
     { find: "GPT", replace: "인공지능 도구", level: "error" },
@@ -81,6 +80,12 @@ const RULES = {
   ],
 };
 
+// 화상회의 도구 '줌' 전용 탐지
+// - '줌.'처럼 문장 어미로 끝나는 경우 제외 (?!\.)
+// - '줌으로', '줌 수업', '줌 회의', '줌 화상', '줌 링크', 'Zoom' 등 플랫폼 맥락만 탐지
+const ZOOM_PLATFORM_REGEX =
+  /(?:줌(?!\.)\s*(?:으로|에서|을|를|과|와|에|도|만|까지|부터|수업|회의|화상|링크|화면|미팅|앱|플랫폼|접속|참여|원격|온라인|\(\s*zoom\s*\))|zoom(?:\s*으로|\s*수업|\s*회의|\s*화상)?)/gi;
+
 const CLAUSE_COMMA_REGEX =
   /([가-힣]+(?:하고|하며|하면서|고|며|지만|으나|되|하여|해서|로서|으로써|통해|따라|위해|므로|등으로))\s*,/g;
 
@@ -106,8 +111,8 @@ const SAMPLE_PAGES = [
     studentLabel: "1번 홍길동",
     hasCreativeHeader: true,
     rawCellText:
-      "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 진로 탐색에서  미술 교사라는 꿈을 탐색함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. | [행발] 활동기간(2026.03.01-2026.08.20) 기재.",
-    text: "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 진로 탐색에서 미술 교사라는 꿈을 탐색함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. | [행발] 활동기간(2026.03.01-2026.08.20) 기재.",
+      "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 캔바를 활용함. | [행발] 활동기간(2026.03.01-2026.08.20) 기재.",
+    text: "[창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 긍정적인 영향을 줌. | [창체] 줌으로 수업에 참여함. | [교발] 책마루에서 책을 읽고 아주 체험의 날에 캔바를 활용함. | [행발] 활동기간(2026.03.01-2026.08.20) 기재.",
   },
 ];
 
@@ -396,12 +401,30 @@ function inspectPages(pages) {
       }
     });
 
+    // 화상회의 도구 '줌' 전용 탐지 ('영향을 줌.', '도움을 줌.' 등 어미 제외)
+    const zoomMatches = [...text.matchAll(ZOOM_PLATFORM_REGEX)];
+    if (zoomMatches.length > 0) {
+      const firstZoom = zoomMatches[0];
+      const idx = firstZoom.index ?? 0;
+      const section = findSectionAtIndex(text, idx);
+      const ctx = text.slice(Math.max(0, idx - 20), Math.min(text.length, idx + firstZoom[0].length + 25));
+      issues.push({
+        page,
+        section,
+        studentLabel,
+        type: "용어",
+        level: "error",
+        msg: `'${firstZoom[0].trim()}' → '화상회의 도구'`,
+        context: `…${ctx.trim()}…`,
+      });
+    }
+
     const engMatches = [
       ...new Set(
         [...text.matchAll(/\b[A-Za-z][A-Za-z0-9.+#/-]{1,}\b/g)]
           .map((m) => m[0])
           .filter((tok) => {
-            if (/^(kg|mm|cm|km|ml|mL|g|s|min|hr|Hz|kHz|MHz|GHz)$/i.test(tok)) return false;
+            if (/^(kg|mm|cm|km|ml|mL|g|s|min|hr|Hz|kHz|MHz|GHz|zoom)$/i.test(tok)) return false;
             return !RULES.allowedEnglishTerms.some(
               (allowed) => allowed.toLowerCase() === tok.toLowerCase()
             );

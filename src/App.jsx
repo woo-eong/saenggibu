@@ -19,6 +19,7 @@ const RULES = {
   attendanceDays: 191,
   allowedDotPhrases: ["자율·자치/동아리/진로활동", "자율·자치"],
   allowedCenters: ["발명교육센터", "영재교육원"],
+  allowedEnglishTerms: ["AI", "K-POP", "STEM", "SDGs", "LED", "PC", "MBTI"],
   replacements: [
     { find: "아주 체험의 날", replace: "교내 체험학습 또는 체험학습", level: "error" },
     { find: "아주체험의날", replace: "교내 체험학습 또는 체험학습", level: "error" },
@@ -105,8 +106,8 @@ const SAMPLE_PAGES = [
     studentLabel: "1번 홍길동",
     hasCreativeHeader: true,
     rawCellText:
-      "6학년  2반 | (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역할 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
-    text: "6학년  2반 | (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. 이상, 이하, 초과, 미만의 뜻을 설명함. 성실히함. 역할 분담을 잘함. 2학기 학급회장(2026.08.21.~2027.02.28.)으로 선출됨. 대응점·대응변·대응각의 성질을 이해하고, 이해하고, 발표함.",
+      "6학년  2반 | (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. 활동기간(2026.03.01-2026.08.20) 기재. 이상,이하,초과 뜻 이해. STEM 프로젝트 참여. （전각괄호） 테스트.",
+    text: "6학년  2반 | (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | 책마루에서 책을 읽고 아주 체험의 날에 줌과 캔바를 활용함. 활동기간(2026.03.01-2026.08.20) 기재. 이상,이하,초과 뜻 이해. STEM 프로젝트 참여. （전각괄호） 테스트.",
   },
 ];
 
@@ -315,6 +316,25 @@ function inspectPages(pages) {
       });
     }
 
+    // 괄호 날짜 포맷 편차 확인 (예: (2026.03.01-2026.08.20) 등 마침표·구분자 불일치)
+    const dateParenMatches = [
+      ...text.matchAll(/\([^)]*\d{2,4}[./-]\d{1,2}[./-]\d{1,2}[^)]*\)/g),
+    ];
+    const badDateParens = dateParenMatches
+      .map((m) => m[0])
+      .filter((d) => !/^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(d));
+    if (badDateParens.length > 0) {
+      const uniqueBad = [...new Set(badDateParens)].slice(0, 3).join(", ");
+      issues.push({
+        page,
+        studentLabel,
+        type: "기간표기",
+        level: "warn",
+        msg: `괄호 날짜 표기 확인 (${uniqueBad}) → (YYYY.MM.DD.-YYYY.MM.DD.) 형식 권장`,
+        context: uniqueBad,
+      });
+    }
+
     const matchedReplacementFinds = new Set();
     RULES.replacements.forEach(({ find, replace, level }) => {
       const alreadyCovered = [...matchedReplacementFinds].some(
@@ -333,6 +353,30 @@ function inspectPages(pages) {
       }
     });
 
+    // 영문 약어/단어 화이트리스트 외 확인 권장
+    const engMatches = [
+      ...new Set(
+        [...text.matchAll(/\b[A-Za-z][A-Za-z0-9.+#/-]{1,}\b/g)]
+          .map((m) => m[0])
+          .filter((tok) => {
+            if (/^(kg|mm|cm|km|ml|mL|g|s|min|hr|Hz|kHz|MHz|GHz)$/i.test(tok)) return false;
+            return !RULES.allowedEnglishTerms.some(
+              (allowed) => allowed.toLowerCase() === tok.toLowerCase()
+            );
+          })
+      ),
+    ];
+    if (engMatches.length > 0) {
+      issues.push({
+        page,
+        studentLabel,
+        type: "용어",
+        level: "warn",
+        msg: `영문 표기 확인: ${engMatches.slice(0, 5).join(", ")}`,
+        context: cellSource.slice(0, 140),
+      });
+    }
+
     RULES.typoRules.forEach(({ find, replace, level }) => {
       if (text.includes(find)) {
         issues.push({
@@ -344,6 +388,29 @@ function inspectPages(pages) {
         });
       }
     });
+
+    // 쉼표 뒤 띄어쓰기 누락 탐지
+    const missingSpaceCommaMatches = [
+      ...cellSource.matchAll(/([가-힣A-Za-z0-9]),([가-힣A-Za-z0-9])/g),
+    ];
+    if (missingSpaceCommaMatches.length > 0) {
+      const first = missingSpaceCommaMatches[0];
+      const examples = [
+        ...new Set(missingSpaceCommaMatches.map((m) => `${m[1]},${m[2]}`)),
+      ]
+        .slice(0, 3)
+        .join(", ");
+      const ctxStart = Math.max(0, first.index - 25);
+      const ctxEnd = Math.min(cellSource.length, first.index + first[0].length + 25);
+      issues.push({
+        page,
+        studentLabel,
+        type: "오타/띄어쓰기",
+        level: "warn",
+        msg: `쉼표 뒤 띄어쓰기 누락 (${examples})`,
+        context: `…${cellSource.slice(ctxStart, ctxEnd).trim()}…`,
+      });
+    }
 
     // 연속 공백(띄어쓰기 2번 이상) 탐지 — 학년·반 사이 공백은 예외
     const spaceCheckSource = cellSource.replace(/(\d+학년)[ \t]{2,}(\d+반)/g, "$1 $2");
@@ -411,6 +478,18 @@ function inspectPages(pages) {
     });
 
     const cleaned = text.replace(/\d{4}[-./]\d{1,2}[-./]\d{1,2}/g, "");
+    const fullwidthMatches = cleaned.match(/[（）［］｛｝＇＂～．！＠＃＄％＾＆＊]/g);
+    if (fullwidthMatches) {
+      issues.push({
+        page,
+        studentLabel,
+        type: "특수문자",
+        level: "error",
+        msg: `전각 기호 발견: ${[...new Set(fullwidthMatches)].join(" ")}`,
+        context: cellSource.slice(0, 140),
+      });
+    }
+
     const specials = cleaned.match(/[°×÷±*=<>@#$%^&`]/g);
     if (specials) {
       issues.push({

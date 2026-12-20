@@ -405,39 +405,52 @@ function inspectPages(pages) {
     ];
     dateParenMatches.forEach((m) => {
       const raw = m[0];
-      if (/^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(raw)) return;
       if (raw.includes("~")) return;
 
       const section = findSectionAtIndex(text, m.index ?? 0);
       const twoDateMatch = raw.match(
         /^\(\s*(\d{4})\.(\d{1,2})\.(\d{1,2})(\.?)\s*-\s*(\d{4})\.(\d{1,2})\.(\d{1,2})(\.?)\s*\)$/
       );
+
       if (twoDateMatch) {
         const [, y1, mo1, d1, dot1, y2, mo2, d2, dot2] = twoDateMatch;
-        const fixed = `(${y1}.${mo1.padStart(2, "0")}.${d1.padStart(2, "0")}.-${y2}.${mo2.padStart(2, "0")}.${d2.padStart(2, "0")}.)`;
-        if (!dot1 || !dot2) {
-          issues.push({
-            page,
-            section,
-            studentLabel,
-            type: "기간표기",
-            level: "error",
-            msg: `'${raw}' → '${fixed}' (일자 뒤에 마침표(.) 추가)`,
-            context: raw,
-          });
+        const startVal = Number(`${y1}${mo1.padStart(2, "0")}${d1.padStart(2, "0")}`);
+        const endVal = Number(`${y2}${mo2.padStart(2, "0")}${d2.padStart(2, "0")}`);
+        const isYearError = endVal < startVal;
+        const isPadError = mo1.length === 1 || d1.length === 1 || mo2.length === 1 || d2.length === 1;
+        const isDotError = !dot1 || !dot2;
+
+        // 이미 완전히 정상인 표기면 통과
+        if (
+          !isYearError &&
+          !isPadError &&
+          !isDotError &&
+          /^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(raw)
+        ) {
           return;
         }
+
+        const fixedY2 = isYearError && Number(y2) === Number(y1) ? String(Number(y1) + 1) : y2;
+        const fixed = `(${y1}.${mo1.padStart(2, "0")}.${d1.padStart(2, "0")}.-${fixedY2}.${mo2.padStart(2, "0")}.${d2.padStart(2, "0")}.)`;
+
+        const reasons = [];
+        if (isYearError) reasons.push(`연도 오류(종료일이 시작일보다 빠름 → ${fixedY2}년 확인)`);
+        if (isDotError) reasons.push("일자 뒤에 마침표(.) 추가");
+        if (isPadError) reasons.push("월·일 두 자리 표기");
+
         issues.push({
           page,
           section,
           studentLabel,
           type: "기간표기",
           level: "error",
-          msg: `'${raw}' → '${fixed}'로 수정`,
+          msg: `'${raw}' → '${fixed}' (${reasons.length ? reasons.join(", ") : "형식 수정"})`,
           context: raw,
         });
         return;
       }
+
+      if (/^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(raw)) return;
 
       issues.push({
         page,

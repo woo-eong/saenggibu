@@ -307,16 +307,18 @@ function inspectPages(pages) {
         });
       });
     } else if (text.includes("~")) {
+      const idx = text.indexOf("~");
+      const ctx = text.slice(Math.max(0, idx - 20), Math.min(text.length, idx + 25));
       issues.push({
         page,
         studentLabel,
         type: "기간표기",
-        level: "error",
-        msg: "물결표(~) 발견 → (2026.03.01.-2026.08.20.) 형식으로 수정",
+        level: "warn",
+        msg: "물결표(~) 발견 → 기간 표기면 (2026.03.01.-2026.08.20.) 형식으로 수정",
+        context: `…${ctx}…`,
       });
     }
 
-    // 괄호 날짜 포맷 편차 확인 (예: (2026.03.01-2026.08.20) 등 마침표·구분자 불일치)
     const dateParenMatches = [
       ...text.matchAll(/\([^)]*\d{2,4}[./-]\d{1,2}[./-]\d{1,2}[^)]*\)/g),
     ];
@@ -353,7 +355,6 @@ function inspectPages(pages) {
       }
     });
 
-    // 영문 약어/단어 화이트리스트 외 확인 권장
     const engMatches = [
       ...new Set(
         [...text.matchAll(/\b[A-Za-z][A-Za-z0-9.+#/-]{1,}\b/g)]
@@ -389,7 +390,6 @@ function inspectPages(pages) {
       }
     });
 
-    // 쉼표 뒤 띄어쓰기 누락 탐지
     const missingSpaceCommaMatches = [
       ...cellSource.matchAll(/([가-힣A-Za-z0-9]),([가-힣A-Za-z0-9])/g),
     ];
@@ -412,7 +412,6 @@ function inspectPages(pages) {
       });
     }
 
-    // 연속 공백(띄어쓰기 2번 이상) 탐지 — 학년·반 사이 공백은 예외
     const spaceCheckSource = cellSource.replace(/(\d+학년)[ \t]{2,}(\d+반)/g, "$1 $2");
     const doubleSpaceMatches = [...spaceCheckSource.matchAll(/([^\s|]{1,12})[ \t]{2,}([^\s|]{1,12})/g)];
     if (doubleSpaceMatches.length > 0) {

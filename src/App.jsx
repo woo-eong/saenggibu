@@ -144,6 +144,10 @@ const SECTION_BADGE_INLINE = {
   창체: { backgroundColor: "#059669", color: "#ffffff" },
   행발: { backgroundColor: "#7c3aed", color: "#ffffff" },
   출결: { backgroundColor: "#ea580c", color: "#ffffff" },
+  영어: { backgroundColor: "#0284c7", color: "#ffffff" },
+  과학: { backgroundColor: "#0d9488", color: "#ffffff" },
+  실과: { backgroundColor: "#d97706", color: "#ffffff" },
+  도덕: { backgroundColor: "#6366f1", color: "#ffffff" },
   기타: { backgroundColor: "#475569", color: "#ffffff" },
 };
 
@@ -152,6 +156,7 @@ const SAMPLE_PAGES = [
     page: "1(샘플)·2행",
     studentLabel: "18번 홍길동",
     hasCreativeHeader: true,
+    isSubjectReport: false,
     rawCellText:
       "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함. 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
     text: "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함. 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
@@ -178,7 +183,9 @@ function detectSectionTag(headerText = "", cellText = "") {
 
 function findSectionAtIndex(text, idx) {
   const prefix = text.slice(0, Math.max(0, idx + 1));
-  const matches = [...prefix.matchAll(/\[(교발|창체|행발|출결|기타)\]/g)];
+  const matches = [
+    ...prefix.matchAll(/\[(교발|창체|행발|출결|영어|과학|실과|도덕|국어|수학|사회|음악|미술|체육|기타)\]/g),
+  ];
   if (matches.length > 0) return matches[matches.length - 1][1];
   return detectSectionTag("", prefix.slice(-120));
 }
@@ -238,11 +245,74 @@ async function extractSpreadsheetPages(file) {
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: "array" });
   const units = [];
+  let detectedMode = "종합일람표";
 
   wb.SheetNames.forEach((sheetName, sheetIdx) => {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: "" });
     if (!rows.length) return;
 
+    const topFlat = rows
+      .slice(0, 12)
+      .map((r) => r.map((c) => String(c ?? "").trim()).join(" "))
+      .join(" ");
+
+    // 교과 성적 일람표 자동 감지 (예: "영어 교과 성적 일람표", "과학 교과 성적 일람표", "학년-반/번호", "학년말 종합의견")
+    const subjectTitleMatch = topFlat.match(
+      /(영어|과학|실과|도덕|국어|수학|사회|음악|미술|체육)\s*교과\s*성적\s*일람표/
+    );
+    const isSubjectSheet = Boolean(
+      subjectTitleMatch || (/학년-반\/번호/.test(topFlat) && /학년말\s*종합의견/.test(topFlat))
+    );
+
+    if (isSubjectSheet) {
+      const subjectName = subjectTitleMatch ? subjectTitleMatch[1] : "교발";
+      detectedMode = `${subjectName} 교과 일람표`;
+
+      let noColIdx = 1;
+      let nameColIdx = 3;
+      let opinionColIdx = 4;
+
+      rows.slice(0, 15).forEach((row) => {
+        const cells = row.map((c) => String(c ?? "").replace(/\s+/g, " ").trim());
+        const nIdx = cells.findIndex((h) => /학년-반\/번호/.test(h));
+        const mIdx = cells.findIndex((h) => /^(성명|이름)$/.test(h));
+        const oIdx = cells.findIndex((h) => /학년말\s*종합의견|종합의견|세부능력/.test(h));
+        if (nIdx !== -1) noColIdx = nIdx;
+        if (mIdx !== -1) nameColIdx = mIdx;
+        if (oIdx !== -1) opinionColIdx = oIdx;
+      });
+
+      rows.forEach((row, rIdx) => {
+        const cells = row.map((c) => String(c ?? "").trim());
+        const rawNo = cells[noColIdx] ?? "";
+        const rawName = cells[nameColIdx] ?? "";
+        const rawOpinion = cells[opinionColIdx] ?? "";
+
+        const noMatch = String(rawNo).match(/^(\d{1,2})(?:\.0)?$/);
+        if (!noMatch || !rawOpinion) return;
+        if (/^(학년말\s*종합의견|서울아주초등학교)$/.test(rawOpinion)) return;
+
+        const studentLabel = rawName
+          ? `${Number(noMatch[1])}번 ${rawName}`
+          : `${Number(noMatch[1])}번`;
+        const rawCellText = stripWatermark(`[${subjectName}] ${rawOpinion}`);
+        const text = normalizeCommaSpacing(rawCellText);
+
+        units.push({
+          page: `${sheetIdx + 1}(${sheetName})·${rIdx + 1}행`,
+          studentLabel,
+          hasCreativeHeader: true,
+          isSubjectReport: true,
+          subjectName,
+          rawCellText,
+          text,
+        });
+      });
+
+      return;
+    }
+
+    // 기존 종합일람표 파싱 로직
     const sheetFlat = rows
       .map((r) => r.map((c) => String(c ?? "").trim()).join(" "))
       .join(" ");
@@ -281,6 +351,7 @@ async function extractSpreadsheetPages(file) {
         page: `${sheetIdx + 1}(${sheetName})·${rowNum}행`,
         studentLabel: currentLabel,
         hasCreativeHeader,
+        isSubjectReport: false,
         rawCellText,
         text,
       });
@@ -332,28 +403,35 @@ async function extractSpreadsheetPages(file) {
         page: `${sheetIdx + 1}(${sheetName})`,
         studentLabel: "전체",
         hasCreativeHeader: false,
+        isSubjectReport: false,
         rawCellText: "",
         text: "__MISSING_CREATIVE_HEADER__",
       });
     }
   });
 
-  return units.length
-    ? units
-    : [
-        {
-          page: "1(Sheet1)",
-          studentLabel: "번호미상",
-          hasCreativeHeader: true,
-          rawCellText: "",
-          text: "",
-        },
-      ];
+  return {
+    mode: detectedMode,
+    units: units.length
+      ? units
+      : [
+          {
+            page: "1(Sheet1)",
+            studentLabel: "번호미상",
+            hasCreativeHeader: true,
+            isSubjectReport: false,
+            rawCellText: "",
+            text: "",
+          },
+        ],
+  };
 }
 
 function inspectPages(pages) {
   const issues = [];
   let hasSportsClubAnywhere = false;
+  const isSubjectOnly =
+    pages.length > 0 && pages.every((p) => p.isSubjectReport === true);
 
   pages.forEach(({ page, studentLabel = "번호미상", rawCellText = "", text: rawText }) => {
     if (!rawText) return;
@@ -843,7 +921,7 @@ function inspectPages(pages) {
   });
 
   const studentUnits = pages.filter((p) => p.text !== "__MISSING_CREATIVE_HEADER__");
-  if (studentUnits.length > 0 && !hasSportsClubAnywhere) {
+  if (!isSubjectOnly && studentUnits.length > 0 && !hasSportsClubAnywhere) {
     const scope =
       studentUnits.length === 1 ? String(studentUnits[0].page) : `1~${studentUnits.length}단위`;
     issues.unshift({
@@ -898,6 +976,7 @@ function collapseStudentIssues(items) {
 
 export default function App() {
   const [fileName, setFileName] = useState("샘플 데이터");
+  const [docMode, setDocMode] = useState("종합일람표");
   const [pages, setPages] = useState(SAMPLE_PAGES);
   const [query, setQuery] = useState("");
   const [levelFilter, setLevelFilter] = useState("all");
@@ -994,9 +1073,10 @@ export default function App() {
     if (!file) return;
     setLoading(true);
     try {
-      const extracted = await extractSpreadsheetPages(file);
+      const { mode, units } = await extractSpreadsheetPages(file);
       setFileName(file.name);
-      setPages(extracted);
+      setDocMode(mode);
+      setPages(units);
       setLevelFilter("all");
       setTypeFilter("전체");
       setSelectedStudent("전체");
@@ -1047,8 +1127,11 @@ export default function App() {
                 서울아주초등학교
               </span>
               <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                생기부 종합일람표 점검기
+                생기부·교과 일람표 점검기
               </h1>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
+                {docMode}
+              </span>
             </div>
             <p className="text-xs text-slate-500">
               현재 파일: <span className="font-semibold text-slate-700">{fileName}</span> · 표시{" "}
@@ -1063,7 +1146,7 @@ export default function App() {
               </div>
               <div className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50/90 px-3 py-1.5 text-xs font-medium text-indigo-900 ring-1 ring-indigo-200/80">
                 <FileSpreadsheet className="h-4 w-4 shrink-0 text-indigo-600" />
-                나이스(NEIS)에서 엑셀(.xlsx, .xls) 파일로 내려받아 올려 주세요.
+                종합일람표와 교과(영어·과학·실과·도덕 등) 성적 일람표 엑셀을 모두 자동 인식합니다.
               </div>
               <div className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50/90 px-3 py-1.5 text-xs font-medium text-amber-900 ring-1 ring-amber-200/90">
                 <Info className="h-4 w-4 shrink-0 text-amber-600" />
@@ -1082,6 +1165,7 @@ export default function App() {
             <button
               onClick={() => {
                 setFileName("샘플 데이터");
+                setDocMode("종합일람표");
                 setPages(SAMPLE_PAGES);
                 setLevelFilter("all");
                 setTypeFilter("전체");
@@ -1150,7 +1234,7 @@ export default function App() {
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="번호·이름, 교발·창체·행발, 오타 검색..."
+                placeholder="번호·이름, 영어·과학·실과·도덕, 오타 검색..."
                 className="w-full bg-transparent text-sm outline-none"
               />
             </div>

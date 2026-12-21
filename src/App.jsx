@@ -876,21 +876,24 @@ function inspectPages(pages) {
         msg: `특수문자: ${[...new Set(specials.map((m) => m[0]))].join(" ")}`,
       });
     }
-    // (+)극, (-)극 등 괄호 안 부호 기호 탐지 — 필수 수정
-    const signParenMatches = [...cleaned.matchAll(/\(\s*[+＋\-－]\s*\)/g)];
+    // (+)극, (-)극 등 전기 극성 표기만 탐지 — 필수 수정
+    const signParenMatches = [...cleaned.matchAll(/\(\s*[+＋\-－]\s*\)(?=\s*극)/g)];
     if (signParenMatches.length > 0) {
       const first = signParenMatches[0];
       const idx = first.index ?? 0;
       const section = findSectionAtIndex(cleaned, idx);
       const examples = [...new Set(signParenMatches.map((m) => m[0]))].join(", ");
-      const ctx = cleaned.slice(Math.max(0, idx - 18), Math.min(cleaned.length, idx + first[0].length + 18));
+      const ctx = cleaned.slice(
+        Math.max(0, idx - 18),
+        Math.min(cleaned.length, idx + first[0].length + 18)
+      );
       issues.push({
         page,
         section,
         studentLabel,
         type: "특수문자",
         level: "error",
-        msg: `기호 표기(${examples}) → '플러스극', '마이너스극' 등 한글로 순화 권장`,
+        msg: `극성 기호(${examples}극) → '플러스극', '마이너스극'으로 순화 권장`,
         context: `…${ctx.trim()}…`,
       });
     }

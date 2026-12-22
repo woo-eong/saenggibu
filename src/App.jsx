@@ -975,7 +975,7 @@ function inspectPages(pages) {
       });
     });
 
-    // 작은따옴표 사용 확인 — 확인 권장(warn)
+   // 작은따옴표 사용 탐지 — 필수 수정(error)
     const singleQuoteMatches = [...text.matchAll(/['‘’][^'‘’]{1,30}['‘’]/g)];
     if (singleQuoteMatches.length > 0) {
       const first = singleQuoteMatches[0];
@@ -993,8 +993,8 @@ function inspectPages(pages) {
         section,
         studentLabel,
         type: "기호",
-        level: "warn",
-        msg: `작은따옴표 확인(${examples}) → 꼭 필요한 경우가 아니면 제거 권장`,
+        level: "error",
+        msg: `작은따옴표 필수 수정(${examples}) → 제거`,
         context: `…${ctx.trim()}…`,
       });
     }

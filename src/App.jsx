@@ -86,6 +86,7 @@ const RULES = {
     { find: "문안하다", replace: "무난하다", level: "warn" },
     { find: "역활", replace: "역할", level: "error" },
     { find: "의사소통능력", replace: "의사소통 능력", level: "warn" },
+    { find: "자기주도적", replace: "자기 주도적", level: "warn" },
     { find: "협동학습", replace: "협동 학습", level: "warn" },
   ],
   realPeople: [
@@ -157,8 +158,8 @@ const SAMPLE_PAGES = [
     hasCreativeHeader: true,
     isSubjectReport: false,
     rawCellText:
-      "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함. 등장인물의 성격 및 가치관을 추론할 수 있음.  대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
-    text: "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함. 등장인물의 성격 및 가치관을 추론할 수 있음. 대본을 보고 인물의 감정을 살림. 얼티밋 프리스비 경기에 참여함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
+      "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함.전지의 (+)극과 (-)극을 구분함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
+    text: "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함.전지의 (+)극과 (-)극을 구분함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
   },
 ];
 
@@ -183,7 +184,9 @@ function detectSectionTag(headerText = "", cellText = "") {
 function findSectionAtIndex(text, idx) {
   const prefix = text.slice(0, Math.max(0, idx + 1));
   const matches = [
-    ...prefix.matchAll(/\[(교발|창체|행발|출결|영어|과학|실과|도덕|국어|수학|사회|음악|미술|체육|기타)\]/g),
+    ...prefix.matchAll(
+      /\[(교발|창체|행발|출결|영어|과학|실과|도덕|국어|수학|사회|음악|미술|체육|기타)\]/g
+    ),
   ];
   if (matches.length > 0) return matches[matches.length - 1][1];
   return detectSectionTag("", prefix.slice(-120));
@@ -255,7 +258,6 @@ async function extractSpreadsheetPages(file) {
       .map((r) => r.map((c) => String(c ?? "").trim()).join(" "))
       .join(" ");
 
-    // 교과 성적 일람표 자동 감지 (예: "영어 교과 성적 일람표", "과학 교과 성적 일람표", "학년-반/번호", "학년말 종합의견")
     const subjectTitleMatch = topFlat.match(
       /(영어|과학|실과|도덕|국어|수학|사회|음악|미술|체육)\s*교과\s*성적\s*일람표/
     );
@@ -311,7 +313,6 @@ async function extractSpreadsheetPages(file) {
       return;
     }
 
-    // 기존 종합일람표 파싱 로직
     const sheetFlat = rows
       .map((r) => r.map((c) => String(c ?? "").trim()).join(" "))
       .join(" ");
@@ -449,6 +450,7 @@ function inspectPages(pages) {
 
     const text = normalizeCommaSpacing(stripWatermark(rawText));
     const cellSource = rawCellText || text;
+    const flatSource = cellSource.replace(/\r?\n+/g, " ");
 
     if (text.includes("스포츠클럽") || text.includes("방과후학교스포츠클럽")) {
       hasSportsClubAnywhere = true;
@@ -472,7 +474,7 @@ function inspectPages(pages) {
       }
     });
 
-    // 연도/월/일 마침표 뒤 불필요한 공백 (예: '2026. 08.21.' → '2026.08.21.') — 필수 수정
+    // 연도/월/일 마침표 뒤 불필요한 공백 — 필수 수정
     const spacedDateMatches = [
       ...text.matchAll(/\b(202\d)\.\s+(\d{1,2})\.\s*(\d{1,2})\.?/g),
     ];
@@ -492,7 +494,7 @@ function inspectPages(pages) {
       });
     });
 
-    // 1학기 시작일 오기 (예: '2026.03.02.', '2026.02.01.') → '2026.03.01.' — 필수 수정
+    // 1학기 시작일 오기 — 필수 수정
     const wrongSemesterStartMatches = [
       ...text.matchAll(/\b2026\.(?:02\.01\.|03\.02\.|2\.1\.|3\.2\.)/g),
     ];
@@ -753,6 +755,37 @@ function inspectPages(pages) {
       });
     });
 
+    // 문장 간 띄어쓰기 누락 (줄바꿈·숫자·약어 제외) — 필수 수정(error)
+    const missingSentenceSpaceMatches = [
+      ...flatSource.matchAll(
+        /(?:(?<![0-9A-Za-z])\.(?=[가-힣“‘(])|[!?](?=[가-힣0-9“‘(]))/g
+      ),
+    ];
+    missingSentenceSpaceMatches.forEach((m) => {
+      const idx = m.index ?? 0;
+      const punct = m[0];
+      const prevChar = flatSource[idx - 1] || "";
+      const nextChar = flatSource[idx + punct.length] || "";
+      if (punct === "." && /[0-9]/.test(nextChar)) return;
+      if (punct === "." && /[A-Za-z]/.test(prevChar)) return;
+
+      const section = findSectionAtIndex(flatSource, idx);
+      const start = Math.max(0, idx - 14);
+      const end = Math.min(flatSource.length, idx + punct.length + 14);
+      const snippet = flatSource.slice(start, end).replace(/\s+/g, " ").trim();
+      const target = flatSource.slice(Math.max(0, idx - 2), idx + punct.length + 2);
+
+      issues.push({
+        page,
+        section,
+        studentLabel,
+        type: "오타/띄어쓰기",
+        level: "error",
+        msg: `문장 간 띄어쓰기 누락: '${target}'`,
+        context: `…${snippet}…`,
+      });
+    });
+
     const missingSpaceCommaMatches = [
       ...cellSource.matchAll(/([가-힣A-Za-z0-9]),([가-힣A-Za-z0-9])/g),
     ];
@@ -875,7 +908,8 @@ function inspectPages(pages) {
         msg: `특수문자: ${[...new Set(specials.map((m) => m[0]))].join(" ")}`,
       });
     }
-    // (+)극, (-)극 등 전기 극성 표기만 탐지 — 필수 수정
+
+    // (+)극, (-)극 등 전기 극성 표기만 탐지 — 필수 수정(error)
     const signParenMatches = [...cleaned.matchAll(/\(\s*[+＋\-－]\s*\)(?=\s*극)/g)];
     if (signParenMatches.length > 0) {
       const first = signParenMatches[0];

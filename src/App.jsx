@@ -73,6 +73,7 @@ const RULES = {
     { find: "카카오톡", replace: "메신저 서비스", level: "error" },
     { find: "아이패드", replace: "태블릿PC", level: "error" },
     { find: "MBTI", replace: "성격유형 검사", level: "error" },
+    { find: "터틀봇", replace: "바퀴형 코딩 로봇", level: "error" },
   ],
   typoRules: [
     { find: "가을운동회", replace: "가을 운동회", level: "warn" },

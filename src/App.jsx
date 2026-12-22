@@ -50,6 +50,9 @@ const RULES = {
     { find: "핑거코딩블록", replace: "블록형 코딩 교구", level: "error" },
     { find: "핑거 코딩 블록", replace: "블록형 코딩 교구", level: "error" },
     { find: "핑거코딩", replace: "블록형 코딩 교구", level: "error" },
+    { find: "터틀봇", replace: "바퀴형 코딩 로봇 또는 자율주행 로봇 교구", level: "error" },
+    { find: "한컴 타자", replace: "타자 연습 프로그램 또는 타자 연습", level: "error" },
+    { find: "한컴타자", replace: "타자 연습 프로그램 또는 타자 연습", level: "error" },
     { find: "커리어넷", replace: "진로 정보 사이트", level: "error" },
     { find: "롯데월드", replace: "기관/업체명 삭제 또는 순화", level: "error" },
     { find: "스크래치", replace: "블록형 코딩 도구", level: "error" },
@@ -73,9 +76,6 @@ const RULES = {
     { find: "카카오톡", replace: "메신저 서비스", level: "error" },
     { find: "아이패드", replace: "태블릿PC", level: "error" },
     { find: "MBTI", replace: "성격유형 검사", level: "error" },
-    { find: "터틀봇", replace: "바퀴형 코딩 로봇", level: "error" },
-    { find: "한컴 타자", replace: "타자 연습 프로그램 또는 타자 연습", level: "error" },
-    { find: "한컴타자", replace: "타자 연습 프로그램 또는 타자 연습", level: "error" },
   ],
   typoRules: [
     { find: "가을운동회", replace: "가을 운동회", level: "warn" },
@@ -974,6 +974,30 @@ function inspectPages(pages) {
         context: `…${context}…`,
       });
     });
+
+    // 작은따옴표 사용 확인 — 확인 권장(warn)
+    const singleQuoteMatches = [...text.matchAll(/['‘’][^'‘’]{1,30}['‘’]/g)];
+    if (singleQuoteMatches.length > 0) {
+      const first = singleQuoteMatches[0];
+      const idx = first.index ?? 0;
+      const section = findSectionAtIndex(text, idx);
+      const examples = [...new Set(singleQuoteMatches.map((m) => m[0]))]
+        .slice(0, 3)
+        .join(", ");
+      const ctx = text.slice(
+        Math.max(0, idx - 16),
+        Math.min(text.length, idx + first[0].length + 16)
+      );
+      issues.push({
+        page,
+        section,
+        studentLabel,
+        type: "기호",
+        level: "warn",
+        msg: `작은따옴표 확인(${examples}) → 꼭 필요한 경우가 아니면 제거 권장`,
+        context: `…${ctx.trim()}…`,
+      });
+    }
 
     text.split(/[.!?|]/).forEach((rawSent) => {
       const sent = rawSent.trim();

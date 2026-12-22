@@ -86,7 +86,6 @@ const RULES = {
     { find: "문안하다", replace: "무난하다", level: "warn" },
     { find: "역활", replace: "역할", level: "error" },
     { find: "의사소통능력", replace: "의사소통 능력", level: "warn" },
-    { find: "자기주도적", replace: "자기 주도적", level: "warn" },
     { find: "협동학습", replace: "협동 학습", level: "warn" },
   ],
   realPeople: [

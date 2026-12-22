@@ -213,7 +213,7 @@ function findSectionAtIndex(text, idx) {
 }
 
 function findSubjectAtIndex(text, idx) {
-  const prefix = String(text || "").slice(Math.max(0, idx - 320), Math.max(0, idx + 1));
+  const prefix = String(text || "").slice(0, Math.max(0, idx + 1));
   const matches = [
     ...prefix.matchAll(
       /(?:^|[\s|\[])(국어|수학|사회|과학|도덕|실과|음악|미술|체육|영어)\s*[:：]/g

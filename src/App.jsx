@@ -74,6 +74,8 @@ const RULES = {
     { find: "아이패드", replace: "태블릿PC", level: "error" },
     { find: "MBTI", replace: "성격유형 검사", level: "error" },
     { find: "터틀봇", replace: "바퀴형 코딩 로봇", level: "error" },
+    { find: "한컴 타자", replace: "타자 연습 프로그램 또는 타자 연습", level: "error" },
+    { find: "한컴타자", replace: "타자 연습 프로그램 또는 타자 연습", level: "error" },
   ],
   typoRules: [
     { find: "가을운동회", replace: "가을 운동회", level: "warn" },

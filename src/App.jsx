@@ -86,6 +86,7 @@ const RULES = {
     { find: "문안하다", replace: "무난하다", level: "warn" },
     { find: "역활", replace: "역할", level: "error" },
     { find: "의사소통능력", replace: "의사소통 능력", level: "warn" },
+    { find: "자기주도적", replace: "자기 주도적", level: "warn" },
     { find: "협동학습", replace: "협동 학습", level: "warn" },
   ],
   realPeople: [
@@ -157,8 +158,8 @@ const SAMPLE_PAGES = [
     hasCreativeHeader: true,
     isSubjectReport: false,
     rawCellText:
-      "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함.전지의 (+)극과 (-)극을 구분함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
-    text: "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함.전지의 (+)극과 (-)극을 구분함. 체계적으 분석함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
+      "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함.전지의 (+)극과 (-)극을 구분함,체계적으 분석함. | [창체] (쑥쑥 줄넘기반  : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
+    text: "[교발] 6·25 전쟁과 8·15 광복의 의의를 정리함.전지의 (+)극과 (-)극을 구분함,체계적으 분석함. | [창체] (쑥쑥 줄넘기반 : 방과후학교스포츠클럽) | [창체] 1학기 학급회장(2026.03.02.~2026.08.20.)으로 선출됨. | [창체] 2학기 학급회장(2026. 08.21.-2027.02.28.)으로 활동함. | [창체] 서울 온 가족 북웨이브 100일 챌린지에 참여함. | [창체] 핑거코딩블록으로 활동함. | [행발] 솔직하게 솔직하게 표현함. 활동기간(2026.12.01.-2026.1.29.) 기재.",
   },
 ];
 
@@ -221,9 +222,9 @@ function isSimpleListSentence(sentence) {
 }
 
 function renderHighlightedContext(ctx) {
-  const parts = String(ctx || "").split(/(\[공백\s*\d+칸\])/g);
+  const parts = String(ctx || "").split(/(\[공백\s*\d+칸\]|\[공백\s*누락\])/g);
   return parts.map((part, idx) => {
-    if (/^\[공백\s*\d+칸\]$/.test(part)) {
+    if (/^\[공백\s*(?:\d+칸|누락)\]$/.test(part)) {
       return (
         <mark
           key={idx}
@@ -769,10 +770,22 @@ function inspectPages(pages) {
       if (punct === "." && /[A-Za-z]/.test(prevChar)) return;
 
       const section = findSectionAtIndex(flatSource, idx);
-      const start = Math.max(0, idx - 14);
-      const end = Math.min(flatSource.length, idx + punct.length + 14);
-      const snippet = flatSource.slice(start, end).replace(/\s+/g, " ").trim();
-      const target = flatSource.slice(Math.max(0, idx - 2), idx + punct.length + 2);
+      const beforeWordMatch = flatSource
+        .slice(Math.max(0, idx - 12), idx)
+        .match(/[가-힣A-Za-z0-9]+$/);
+      const afterWordMatch = flatSource
+        .slice(idx + punct.length, Math.min(flatSource.length, idx + punct.length + 12))
+        .match(/^[가-힣A-Za-z0-9]+/);
+      const leftPart = `${beforeWordMatch ? beforeWordMatch[0] : ""}${punct}`;
+      const rightPart = afterWordMatch ? afterWordMatch[0] : "";
+
+      const start = Math.max(0, idx - 18);
+      const end = Math.min(flatSource.length, idx + punct.length + 18);
+      const beforeCtx = flatSource.slice(start, idx + punct.length).replace(/\s+/g, " ").trim();
+      const afterCtx = flatSource
+        .slice(idx + punct.length, end)
+        .replace(/\s+/g, " ")
+        .trim();
 
       issues.push({
         page,
@@ -780,22 +793,31 @@ function inspectPages(pages) {
         studentLabel,
         type: "오타/띄어쓰기",
         level: "error",
-        msg: `문장 간 띄어쓰기 누락: '${target}'`,
-        context: `…${snippet}…`,
+        msg: `문장 간 띄어쓰기 누락: '${leftPart}'[공백 누락]'${rightPart}'`,
+        context: `…${beforeCtx}[공백 누락]${afterCtx}…`,
       });
     });
 
+    // 쉼표 뒤 띄어쓰기 누락 — [공백 누락] 붉은 배지로 강조
     const missingSpaceCommaMatches = [
       ...cellSource.matchAll(/([가-힣A-Za-z0-9]),([가-힣A-Za-z0-9])/g),
     ];
     if (missingSpaceCommaMatches.length > 0) {
       const first = missingSpaceCommaMatches[0];
-      const section = findSectionAtIndex(cellSource, first.index ?? 0);
-      const examples = [...new Set(missingSpaceCommaMatches.map((m) => `${m[1]},${m[2]}`))]
+      const idx = first.index ?? 0;
+      const section = findSectionAtIndex(cellSource, idx);
+      const examples = [
+        ...new Set(
+          missingSpaceCommaMatches.map((m) => `'${m[1]},'[공백 누락]'${m[2]}'`)
+        ),
+      ]
         .slice(0, 3)
         .join(", ");
-      const ctxStart = Math.max(0, first.index - 25);
-      const ctxEnd = Math.min(cellSource.length, first.index + first[0].length + 25);
+      const ctxStart = Math.max(0, idx - 25);
+      const commaIdx = idx + first[1].length + 1;
+      const ctxEnd = Math.min(cellSource.length, idx + first[0].length + 25);
+      const beforeCtx = cellSource.slice(ctxStart, commaIdx).trim();
+      const afterCtx = cellSource.slice(commaIdx, ctxEnd).trim();
       issues.push({
         page,
         section,
@@ -803,7 +825,7 @@ function inspectPages(pages) {
         type: "오타/띄어쓰기",
         level: "warn",
         msg: `쉼표 뒤 띄어쓰기 누락 (${examples})`,
-        context: `…${cellSource.slice(ctxStart, ctxEnd).trim()}…`,
+        context: `…${beforeCtx}[공백 누락]${afterCtx}…`,
       });
     }
 

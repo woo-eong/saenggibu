@@ -322,7 +322,14 @@ async function extractSpreadsheetPages(file) {
 
         const noMatch = String(rawNo).match(/^(\d{1,2})(?:\.0)?$/);
         if (!noMatch || !rawOpinion) return;
-        if (/^(학년말\s*종합의견|서울아주초등학교)$/.test(rawOpinion)) return;
+        const normalizedOpinion = rawOpinion.replace(/\s+/g, " ").trim();
+        if (
+          /^(학년말\s*종합의견|서울아주초등학교|교과\s*성적\s*일람표|학년-반\/번호|성명|이름|비고)$/.test(
+            normalizedOpinion
+          )
+        ) {
+          return;
+        }
 
         const studentLabel = rawName
           ? `${Number(noMatch[1])}번 ${rawName}`
@@ -340,9 +347,6 @@ async function extractSpreadsheetPages(file) {
           text,
         });
       });
-
-      return;
-    }
 
     const sheetFlat = rows
       .map((r) => r.map((c) => String(c ?? "").trim()).join(" "))
@@ -612,8 +616,8 @@ function inspectPages(pages) {
     }
 
    const dateParenMatches = [
-      ...text.matchAll(/\([^)]*\d{2,4}[./-]\d{1,2}[./-]\d{1,2}[^)]*\)/g),
-    ].filter((m) => /\d{4}\.\d{1,2}\.\d{1,2}/.test(m[0]));
+      ...text.matchAll(/\(([^()|]*\d{2,4}[./-]\d{1,2}[./-]\d{1,2}[^()|]*)\)/g),
+    ].map((m) => ({ 0: `(${m[1]})`, index: m.index }));
     dateParenMatches.forEach((m) => {
       const raw = m[0];
       if (raw.includes("~")) return;

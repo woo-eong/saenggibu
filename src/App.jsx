@@ -611,9 +611,9 @@ function inspectPages(pages) {
       }
     }
 
-    const dateParenMatches = [
+   const dateParenMatches = [
       ...text.matchAll(/\([^)]*\d{2,4}[./-]\d{1,2}[./-]\d{1,2}[^)]*\)/g),
-    ];
+    ].filter((m) => /\d{4}\.\d{1,2}\.\d{1,2}/.test(m[0]));
     dateParenMatches.forEach((m) => {
       const raw = m[0];
       if (raw.includes("~")) return;

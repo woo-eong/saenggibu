@@ -274,6 +274,14 @@ function renderHighlightedContext(ctx) {
   });
 }
 
+// 엑셀에서 날짜가 2027.02.12.처럼 일자 열/줄바꿈으로 잘려 들어오는 현상 보정
+function normalizeSplitDatesInText(text) {
+  return String(text || "").replace(
+    /(\b202\d\.\d{2}\.)\s*\|\s*\[[^\]]+\]\s*(\d{1,2}\.)/g,
+    "$1$2"
+  );
+}
+
 async function extractSpreadsheetPages(file) {
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: "array" });
@@ -348,6 +356,9 @@ async function extractSpreadsheetPages(file) {
         });
       });
 
+      return;
+    }
+
     const sheetFlat = rows
       .map((r) => r.map((c) => String(c ?? "").trim()).join(" "))
       .join(" ");
@@ -379,7 +390,7 @@ async function extractSpreadsheetPages(file) {
 
     const flush = (rowNum) => {
       if (!currentRows.length) return;
-      const joined = currentRows.join(" | ");
+      const joined = normalizeSplitDatesInText(currentRows.join(" | "));
       const rawCellText = stripWatermark(joined);
       const text = normalizeCommaSpacing(rawCellText);
       units.push({
@@ -399,7 +410,7 @@ async function extractSpreadsheetPages(file) {
 
       if (
         cells.some((c) =>
-          /^(자율·자치\/동아리\/진로활동|봉사활동\s*실적|수업\s*일수|결석\s*일수|지각|조퇴|결과|특기사항)$/.test(
+          /^(자율·자치\/동아리\/진로활동|봉사활동\s*실적|수업\s*일수|결석\s*일수|지각|조퇴|결과|특기사항|종합일람표|학년-반\/번호|교과학습발달상황|창의적\s*체험활동|행동특성\s*및\s*종합의견|출결\s*상황|비고|서울아주초등학교|\d학년\s*\d반)$/.test(
             c.replace(/\s+/g, " ").trim()
           )
         )
@@ -494,8 +505,8 @@ function inspectPages(pages) {
       return;
     }
 
-    const text = normalizeCommaSpacing(stripWatermark(rawText));
-    const cellSource = rawCellText || text;
+    const text = normalizeCommaSpacing(normalizeSplitDatesInText(stripWatermark(rawText)));
+    const cellSource = normalizeSplitDatesInText(rawCellText) || text;
     const flatSource = cellSource.replace(/\r?\n+/g, " ");
 
     const pushIssue = (base) => {
@@ -615,12 +626,15 @@ function inspectPages(pages) {
       }
     }
 
-   const dateParenMatches = [
-      ...text.matchAll(/\(([^()|]*\d{2,4}[./-]\d{1,2}[./-]\d{1,2}[^()|]*)\)/g),
-    ].map((m) => ({ 0: `(${m[1]})`, index: m.index }));
+    // 괄호 날짜 표기 검증 — '|'나 비날짜 괄호·잘린 날짜 오탐 차단
+    const dateParenMatches = [
+      ...text.matchAll(/\(([^()|]*\d{4}\.\d{1,2}\.\d{1,2}\.?[^()|]*)\)/g),
+    ].map((m) => ({ 0: `(${m[1]})`, index: m.index ?? 0 }));
+
     dateParenMatches.forEach((m) => {
       const raw = m[0];
       if (raw.includes("~")) return;
+      if (/\[(?:교발|창체|행발|출결|기타)\]/.test(raw)) return;
 
       const idx = m.index ?? 0;
       const section = findSectionAtIndex(text, idx);
@@ -668,6 +682,7 @@ function inspectPages(pages) {
       }
 
       if (/^\(\d{4}\.\d{2}\.\d{2}\.-\d{4}\.\d{2}\.\d{2}\.\)$/.test(raw)) return;
+      if (!/^\([\d.\s-]+\)$/.test(raw)) return;
 
       pushIssue({
         page,
